@@ -1,5 +1,5 @@
 ; Ricochet / Itema C64
-; Music: 1 title, 2 start, 3 game over, 4 high score.
+; Music: 1 intro, 2 start, 3 game over, 4 high score, 10 in-game.
 ; Effects: 5-9 preview pairs or singles. Trigger each named effect separately in play.
 ; Audition with ./play examples/games/Ricochet.sidscore --tune N
 ; For callable effects use the module exporter, e.g. Score.tune6.effect_BrickScore.
@@ -196,12 +196,11 @@ TUNE 4 {
     INSTR=major O3 G4 INSTR=snap X8 X INSTR=major O3 G4 R4
 }
 
-; Short, independently callable cues. Keep the three contact sounds on
-; different voices so a launch can run into a brick or a paddle return.
+; Use the spare voice first. Overlapping cues may temporarily borrow a music voice.
 TUNE 5 {
   TITLE "Serve contact"
   EFFECT Launch {
-    VOICE 1
+    VOICE ANY
     LENGTH 9 TICKS
     PRIORITY 40
     RETRIGGER STEAL
@@ -212,7 +211,7 @@ TUNE 5 {
   }
 
   EFFECT PaddleHit {
-    VOICE 2
+    VOICE ANY
     LENGTH 6 TICKS
     PRIORITY 30
     RETRIGGER RESTART
@@ -228,7 +227,7 @@ TUNE 5 {
 TUNE 6 {
   TITLE "Power smash"
   EFFECT PaddlePower {
-    VOICE 2
+    VOICE ANY
     LENGTH 11 TICKS
     PRIORITY 70
     RETRIGGER STEAL
@@ -244,7 +243,7 @@ TUNE 6 {
   }
 
   EFFECT BrickScore {
-    VOICE 3
+    VOICE ANY
     LENGTH 5 TICKS
     PRIORITY 30
     RETRIGGER RESTART
@@ -259,7 +258,7 @@ TUNE 6 {
 TUNE 7 {
   TITLE "Ball lost"
   EFFECT BallLost {
-    VOICE 1
+    VOICE ANY
     LENGTH 26 TICKS
     PRIORITY 90
     RETRIGGER STEAL
@@ -270,7 +269,7 @@ TUNE 7 {
   }
 
   EFFECT PaddleShrink {
-    VOICE 2
+    VOICE ANY
     LENGTH 15 TICKS
     PRIORITY 50
     RETRIGGER STEAL
@@ -286,7 +285,7 @@ TUNE 7 {
 TUNE 8 {
   TITLE "Level start"
   EFFECT LevelStart {
-    VOICE 1
+    VOICE ANY
     LENGTH 23 TICKS
     PRIORITY 60
     RETRIGGER STEAL
@@ -299,7 +298,7 @@ TUNE 8 {
   }
 
   EFFECT PaddleGrow {
-    VOICE 2
+    VOICE ANY
     LENGTH 15 TICKS
     PRIORITY 50
     RETRIGGER STEAL
@@ -315,7 +314,7 @@ TUNE 8 {
 TUNE 9 {
   TITLE "Extra life"
   EFFECT ExtraLife {
-    VOICE 1
+    VOICE ANY
     LENGTH 30 TICKS
     PRIORITY 80
     RETRIGGER STEAL
@@ -329,4 +328,46 @@ TUNE 9 {
     PITCH=G6 @19
     GATE=OFF @26
   }
+}
+
+; 10 / Bank Shot. In-game loop, 16 bars. Voice 3 is available for effects.
+; The bass answers the lead on the offbeats. One bar per line.
+TUNE 10 {
+  TITLE "Ricochet - Bank Shot"
+  TEMPO 125
+  LOOP FOREVER
+  VOICE 1 comet:
+    O4 L8 R E G B R A G16 F#16 E
+    O4 R G B > D4 < B8 A R
+    O4 R E A B > C4 < A8 G
+    O4 F#4 R8 A F# D# R B
+    O4 R E G B R > D < B16 A16 G
+    O4 R G B > E4 D8 < B R
+    O4 A G E4 R8 G F# E
+    O4 D#8 F# B4 R8 A F# D#
+    INSTR=echo O5 E4 R8 D C4 R8 G
+    O5 D4 R8 C < B4 G8 A
+    O4 B > C E4 R8 D C < A
+    O4 F# A > D4 R8 < B A F#
+    INSTR=comet O4 R E G B R A G16 F#16 E
+    O4 R G B > D4 E8 D < B
+    O4 A4 G8 E R C E A
+    O4 B8 A F# D# E4 R4
+  VOICE 2 rubber:
+    O2 L8 E R B E > E < B R G
+    O2 G R D G B D R B
+    O2 C R G C > C < G R E
+    O1 B R > F# < B > B F# D# F#
+    O2 E R B E > E < B R G
+    O2 G R D G B D R B
+    O2 A R E A > C < E R A
+    O1 B R > F# < B > D# F# A B
+    O2 C G R > C < E G C R
+    O2 G D R B G D B R
+    O2 A E R > C < A E G R
+    O2 D A R > D < F# A D F#
+    O2 E R B E > E < B R G
+    O2 G R D G B D R B
+    O2 A R E A > C < E R A
+    O1 B > F# A D# E B < B > D#
 }

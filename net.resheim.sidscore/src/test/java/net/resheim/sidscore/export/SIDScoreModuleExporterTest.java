@@ -55,7 +55,9 @@ public class SIDScoreModuleExporterTest {
 		assertTrue(module.contains(".namespace tune2 {"));
 		assertTrue(module.contains("effect_Blip:"));
 		assertTrue(module.contains("effect_NoiseZap:"));
-		assertTrue(module.contains("sfx_apply:"));
+		// All tune namespaces share one effect runtime in the host module.
+		assertEquals(1, module.lines().filter("sfx_trigger:"::equals).count());
+		assertEquals(1, module.lines().filter("sfx_apply:"::equals).count());
 		assertTrue(module.contains("sta $d400,x"));
 		assertTrue(module.contains("sta $d417"));
 		assertTrue(module.contains("sta $d418"));
@@ -148,6 +150,7 @@ public class SIDScoreModuleExporterTest {
 				SYSTEM PAL
 				INSTR lead WAVE=PULSE ADSR=1,2,10,3 PW=$0600 GATE=RETRIGGER
 				VOICE 1 lead: O4 L32 C D E F G A B
+				VOICE 3 lead: O3 C1
 				TUNE 2 {
 				  EFFECT Restart {
 				    VOICE 1

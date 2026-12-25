@@ -87,17 +87,19 @@ def run(program):
         else:
             assert registers(effect) == registers(baseline), 'Stolen effect resumed or music failed to return'
 
-    # ANY runs concurrently on a free voice, then releases it to silence.
-    effect = new_cpu()
+    # V1 and V3 carry music. ANY must use V2, then return it to silence.
+    effect, baseline = new_cpu(), new_cpu()
+    call(baseline, 1)
     call(effect, 2)
     call(effect, 5)
     call(effect, 1)
     assert effect.mem[0xD404] == 0x81
-    assert effect.mem[0xD412] == 0x21
+    assert effect.mem[0xD40B] == 0x21
+    assert effect.mem[0xD40E:0xD415] == baseline.mem[0xD40E:0xD415]
     call(effect, 1)
     call(effect, 1)
-    assert effect.mem[0xD412] == 0
-    assert effect.mem[0xD40E:0xD410] == b'\0\0'
+    assert effect.mem[0xD40B] == 0
+    assert effect.mem[0xD407:0xD409] == b'\0\0'
 
     # Global-only effects do not reserve or suppress a music voice.
     effect, baseline = new_cpu(), new_cpu()

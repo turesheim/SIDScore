@@ -113,7 +113,10 @@ final class SIDScoreEffectAsmGenerator {
 
 	private static void appendTriggerRuntime(StringBuilder out) {
 		out.append("sfx_trigger:\n  lda sfx_request_voice\n  beq sfx_find_any\n  tax\n  jmp sfx_check_voice\n");
-		out.append("sfx_find_any:\n  ldx #3\nsfx_find_free:\n  lda sfx_owner,x\n  beq sfx_assign\n");
+		out.append("sfx_find_any:\n  ldx sidscore_selected_tune\n  lda sidscore_music_masks,x\n  ldx #3\n");
+		out.append("sfx_find_unused:\n  lsr\n  bcs sfx_next_unused\n  ldy sfx_owner,x\n  beq sfx_assign\n");
+		out.append("sfx_next_unused:\n  dex\n  bne sfx_find_unused\n");
+		out.append("  ldx #3\nsfx_find_free:\n  lda sfx_owner,x\n  beq sfx_assign\n");
 		out.append("  dex\n  bne sfx_find_free\n  lda sfx_request_steal\n  beq sfx_reject\n");
 		out.append("  ldx #3\nsfx_find_victim:\n  stx sfx_candidate\n  lda sfx_owner,x\n  tax\n");
 		out.append("  lda sfx_priority,x\n  cmp sfx_request_priority\n  bcc sfx_steal_candidate\n");

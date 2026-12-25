@@ -1095,6 +1095,10 @@ EFFECT  {
 - Effect names MUST be unique within the file.
 - VOICE declares the preferred SID voice.
 - VOICE ANY means the runtime may assign any available SID voice.
+  Live playback and callable C64 modules first look for a voice absent from
+  the selected tune’s music, then a music voice without an active effect.
+  Each search tries voices 3, 2, 1. If every voice has an effect, the usual
+  priority and STEAL rules apply. Numbered targets remain fixed.
 - LENGTH is measured in player frames/ticks.
 - PRIORITY is OPTIONAL, valid range 0–255, default 0.
 - RETRIGGER is OPTIONAL, default RESTART.
