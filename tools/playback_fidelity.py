@@ -13,7 +13,16 @@ def compare(directory):
     mismatches = Counter()
     assert reference and len(reference) % 26 == 0
     for frame in range(len(reference) // 26):
+        before = cpu.mem[0xd400:0xd415]
         writes = call(cpu, 0x081a)
+        # No voice decoding between the three final control writes.
+        assert [addr for addr, _ in writes[-3:]] == [0xd404, 0xd40b, 0xd412], frame
+        for addr, value in writes:
+            reg = addr - 0xd400
+            if 0 <= reg < 21:
+                if reg % 7 in (5, 6) and before[reg] != value:
+                    assert not before[reg - reg % 7 + 4] & 1, (frame, addr, value)
+                before[reg] = value
         row = reference[frame * 26:(frame + 1) * 26]
         sid = cpu.mem[0xd400:0xd419]
         for reg in (4, 11, 18):

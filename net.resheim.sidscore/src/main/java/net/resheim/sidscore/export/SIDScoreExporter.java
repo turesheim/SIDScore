@@ -346,7 +346,10 @@ public final class SIDScoreExporter {
 		for (int v = 1; v <= 3; v++) {
 			sb.append("  jsr v" + v + "_update\n");
 			features[v].appendCalls(sb, "v" + v, "update", true);
-			// Commit gate and waveform together after attack pitch and pulse width.
+		}
+		// Finish every voice before opening gates so simultaneous attacks
+		// are separated only by the control register loads and stores.
+		for (int v = 1; v <= 3; v++) {
 			sb.append("  lda v" + v + "_ctrl\n  sta $" + hex4(sidVoiceBase(v) + 4) + "\n");
 		}
 		sb.append("  lda tmp_ptr_save\n");
@@ -476,6 +479,12 @@ public final class SIDScoreExporter {
 		if (pw > pwMax) pw = pwMax;
 
 		int base = sidVoiceBase(v);
+		// Match SRAP's instrument switch order. Release the previous note
+		// before installing the new envelope and pulse width.
+		sb.append("  lda #$00\n");
+		sb.append("  sta $" + hex4(base + 4) + "\n");
+		sb.append("  sta $" + hex4(base + 0) + "\n");
+		sb.append("  sta $" + hex4(base + 1) + "\n");
 		sb.operand("lda", "$" + hex2(ad));
 		sb.append("  sta $" + hex4(base + 5) + "\n");
 		sb.operand("lda", "$" + hex2(sr));
@@ -484,10 +493,6 @@ public final class SIDScoreExporter {
 		sb.append("  sta $" + hex4(base + 2) + "\n");
 		sb.operand("lda", "$" + hex2((pw >> 8) & 0xff));
 		sb.append("  sta $" + hex4(base + 3) + "\n");
-		sb.append("  lda #$00\n");
-		sb.append("  sta $" + hex4(base + 0) + "\n");
-		sb.append("  sta $" + hex4(base + 1) + "\n");
-		sb.append("  sta $" + hex4(base + 4) + "\n");
 
 		String label = "v" + v;
 		// Larger steps saturate in one frame too. Keep the signed sum in range.

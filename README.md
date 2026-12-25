@@ -276,9 +276,9 @@ peaked at 3,495 cycles, up from 1,636 with fixed frequency deltas.
 The shared scaler temporarily uses three stack bytes for its call and
 saved sign. It reuses the player's existing zero-page scratch space.
 
-The ten-selection Ricochet PRG shrank from 58,199 to 20,617 bytes on
-disk. It loads through `$5887`. Its relocated selector and data occupy
-`$2C00` through `$7B87` before page rounding. The load size excludes the
+The ten-selection Ricochet PRG shrank from 58,199 to 20,619 bytes on
+disk. It loads through `$5889`. Its relocated selector and data occupy
+`$2C00` through `$7B89` before page rounding. The load size excludes the
 space reserved at runtime for the unpacked player. The selector keeps
 the existing CLI limitation for effect-only tunes described above.
 
@@ -291,7 +291,11 @@ loop from the start. Other modules retain separate engines. The game
 owns the IRQ and calls play once per frame.
 
 The player prepares pitch, pulse width and waveform before opening the
-gate. `PlaybackFidelityTest` compares SID settings against SRAP at frame
+gate. On instrument changes it closes the previous gate before writing
+ADSR. The standalone player writes the three final control registers
+eight CPU cycles apart, excluding bus stalls. Voices 1 and 2 wait for the
+third voice, so their position within the frame varies with decoding cost.
+`PlaybackFidelityTest` compares SID settings against SRAP at frame
 midpoints and checks for intermediate gate-on writes. It does not model
 analog output or measure perceived loudness.
 
