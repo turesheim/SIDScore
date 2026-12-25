@@ -226,22 +226,35 @@ base image, skipping unchanged bytes while unpacking the differences.
 The selector restores the memory configuration before starting each player.
 Use `--single-tune` if the bundle exceeds the load or relocation limits.
 
+Instrument changes share identical update and reset routines on the same
+voice. Routines common to every instrument on a voice use direct calls.
+A table duration includes the frame that loads the step. For example,
+`@1` advances on the next video frame. Gate and pitch entries use four
+bytes each (duration word, value byte and padding byte).
+
+The built-in CLI and SRAP standalone ASM/PRG exports use `SYS 2064`
+(start `$0810`, play `$081A`, init `$081D`) so that the player follows
+the BASIC stub without large gaps. The fixed-address image API for tune
+selectors and PSID keeps its existing start and play addresses. Host
+modules remain relocatable.
+
 #### Measured playback cost
 
 The following standalone PRG sizes exclude the two-byte load address.
+The baseline uses the original inline player and fixed-address layout.
 Cycles are the highest observed for one play call over 6,500 frames of
 tune 1 in the repository 6502 emulator, excluding the host IRQ and visuals.
 These are measured peaks, not a bound on arbitrary scores.
 
 | Score | System | Inline bytes | Optimized bytes | Saved | Inline peak cycles | Optimized peak cycles |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Ricochet | PAL | 18,762 | 16,529 | 2,233 | 4,079 | 4,226 |
-| Forbidden Forest | NTSC | 10,461 | 9,120 | 1,341 | 1,648 | 1,992 |
-| Wizball | PAL | 6,185 | 6,010 | 175 | 1,065 | 1,365 |
+| Ricochet | PAL | 18,762 | 11,645 | 7,117 | 4,079 | 3,943 |
+| Forbidden Forest | NTSC | 10,461 | 7,076 | 3,385 | 1,648 | 1,990 |
+| Wizball | PAL | 6,185 | 3,953 | 2,232 | 1,065 | 1,366 |
 
-The ten-selection Ricochet PRG shrank from 58,199 to 29,706 bytes on
-disk. It loads through `$7C08`. Its relocated selector and data occupy
-`$4A00` through `$BD08` before page rounding. The load size excludes the
+The ten-selection Ricochet PRG shrank from 58,199 to 27,120 bytes on
+disk. It loads through `$71EE`. Its relocated selector and data occupy
+`$4100` through `$A9EE` before page rounding. The load size excludes the
 space reserved at runtime for the unpacked player. The selector keeps
 the existing CLI limitation for effect-only tunes described above.
 

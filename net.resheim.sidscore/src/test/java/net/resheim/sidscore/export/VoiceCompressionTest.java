@@ -124,6 +124,27 @@ public class VoiceCompressionTest {
 		probe("7500", ".prg", ".sid");
 	}
 
+	@Test public void instrumentTablesAdvanceOnTheSpecifiedFrame() throws Exception {
+		Path dir = folder.getRoot().toPath();
+		for (String system : List.of("PAL", "NTSC")) {
+			var tune = fixture(system, """
+					TABLE wave shape { SAW @1 TRI @2 PULSE HOLD }
+					TABLE pitch roll { 0 @1 +12 @1 +7 @1 LOOP }
+					TABLE gate chops { ON @1 OFF @2 ON HOLD }
+					TABLE pw width { $0100 @1 $0200 @2 $0300 HOLD }
+					TABLE filter sweep { $0100 @1 $0200 @2 $0300 HOLD }
+					INSTR test WAVE=PULSE ADSR=0,2,8,3 WAVESEQ=shape PITCHSEQ=roll GATESEQ=chops
+					  PWSEQ=width FILTER=LP CUTOFF=$0100 RES=2 FILTERSEQ=sweep
+					VOICE 1 test: O4 C1
+					""");
+			var exporter = new SIDScoreExporter();
+			Path asm = dir.resolve("tables.asm");
+			exporter.writeStandaloneAsm(tune, asm);
+			exporter.assemble(asm, dir.resolve("tables.prg"));
+			probe("tables");
+		}
+	}
+
 	@Test public void selectorReconstructsEachPlayer() throws Exception {
 		var exporter = new SIDScoreExporter();
 		Path dir = folder.getRoot().toPath();

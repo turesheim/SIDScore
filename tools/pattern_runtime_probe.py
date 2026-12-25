@@ -60,6 +60,23 @@ def compare(directory, suffix, frames):
     print(suffix, 'bytes', sizes, 'peak cycles', peaks)
 
 
+def tables(directory):
+    data = (directory / 'tables.prg').read_bytes()
+    cpu = machine(data)
+    start = int(data[8:data.index(0, 8)])
+    assert start == 0x0810 and word(cpu.mem, start + 1) == 0x081d
+    call(cpu, start)
+    snapshots = []
+    for _ in range(6):
+        call(cpu, 0x081a)
+        sid = cpu.mem[0xd400:0xd419]
+        snapshots.append((word(sid, 0), sid[4] & 0xf1, word(sid, 2), sid[21] | sid[22] << 3))
+    freq, control, width, cutoff = zip(*snapshots)
+    assert control == (0x21, 0x10, 0x10, 0x41, 0x41, 0x41), snapshots
+    assert width == cutoff == (256, 512, 512, 768, 768, 768), snapshots
+    assert freq[:3] == freq[3:] and freq[0] < freq[2] < freq[1], snapshots
+
+
 def selector(directory):
     data = (directory / 'selector.prg').read_bytes()
     assert len(data)-2 + word(data, 0) <= 0xa000
@@ -86,7 +103,9 @@ def selector(directory):
 
 if __name__ == '__main__':
     directory = Path(sys.argv[1])
-    if sys.argv[2] == 'selector':
+    if sys.argv[2] == 'tables':
+        tables(directory)
+    elif sys.argv[2] == 'selector':
         selector(directory)
     else:
         for suffix in sys.argv[3:]:

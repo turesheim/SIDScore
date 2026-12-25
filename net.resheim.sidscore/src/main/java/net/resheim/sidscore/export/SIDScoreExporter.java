@@ -33,6 +33,10 @@ public final class SIDScoreExporter {
 	public static final int PLAY_ADDR = 0x1400;
 	public static final int NOTE_FREQ_TABLE_BYTES = 128 * 2;
 
+	private static final int STANDALONE_START = 0x0810;
+	private static final int STANDALONE_PLAY = STANDALONE_START + 10; // Three JSRs and RTS.
+	private static final int STANDALONE_INIT = STANDALONE_PLAY + 3;
+
 	private static final String KICKASS_JAR_PROPERTY = "sidscore.kickass.jar";
 	private static final Path KICKASS_JAR = Path.of("lib/KickAss.jar");
 	private static final double SID_CLOCK_NTSC = 1022727.0;
@@ -86,7 +90,7 @@ public final class SIDScoreExporter {
 	}
 
 	public void writeAsm(SIDScoreIR.TimedScore score, Path outAsm, boolean installIrq) throws IOException {
-		Files.writeString(outAsm, buildAsm(score, installIrq, false), StandardCharsets.US_ASCII);
+		Files.writeString(outAsm, buildAsm(score, installIrq ? Layout.SELECTOR_IMAGE : Layout.PSID), StandardCharsets.US_ASCII);
 	}
 
 	/** Returns a relocatable module whose IRQ and placement are owned by the host. */
@@ -97,10 +101,22 @@ public final class SIDScoreExporter {
 	/** All tunes share effect voice ownership; A selects a one-based tune on init. */
 	public String toModuleAsm(List<SIDScoreIR.TimedScore> tunes, String namespace) {
 		return SIDScoreModuleAsmGenerator.generate(tunes, namespace,
-				score -> buildAsm(score, false, true));
+				score -> buildAsm(score, Layout.MODULE));
 	}
 
-	private String buildAsm(SIDScoreIR.TimedScore score, boolean installIrq, boolean module) {
+	public void writeStandaloneAsm(SIDScoreIR.TimedScore score, Path outAsm) throws IOException {
+		Files.writeString(outAsm, buildAsm(score, Layout.STANDALONE), StandardCharsets.US_ASCII);
+	}
+
+	private enum Layout { STANDALONE, SELECTOR_IMAGE, PSID, MODULE }
+
+	private String buildAsm(SIDScoreIR.TimedScore score, Layout layout) {
+		boolean module = layout == Layout.MODULE;
+		boolean standalone = layout == Layout.STANDALONE;
+		boolean installIrq = standalone || layout == Layout.SELECTOR_IMAGE;
+		int start = standalone ? STANDALONE_START : LOAD_ADDR;
+		int init = standalone ? STANDALONE_INIT : start + (installIrq ? 10 : 4);
+		int play = standalone ? STANDALONE_PLAY : PLAY_ADDR;
 		var encoding = encoding(score);
 		boolean compactVoiceData = encoding.compact();
 		VibratoTables vibratoTables = buildVibratoTables(score);
@@ -110,8 +126,8 @@ public final class SIDScoreExporter {
 			sb.append("// Relocatable module: host calls init once and play once per video frame.\n");
 			sb.append("// Uses SID $d400 and zero-page $fb-$fc; host owns IRQ and placement.\n\n");
 		} else {
-			sb.append("// BASIC stub at $0801 -> SYS " + LOAD_ADDR + "\n");
-			sb.append("// start $" + hex4(LOAD_ADDR) + " init $" + hex4(INIT_ADDR) + " play $" + hex4(PLAY_ADDR)
+			sb.append("// BASIC stub at $0801 -> SYS " + start + "\n");
+			sb.append("// start $" + hex4(start) + " init $" + hex4(init) + " play $" + hex4(play)
 					+ " data (auto)\n\n");
 		}
 		sb.append("// voice data: " + (compactVoiceData ? "compact semantic stream" : "raw 6-byte events") + "\n\n");
@@ -147,9 +163,9 @@ public final class SIDScoreExporter {
 
 		if (!module) {
 			sb.append("*=$0801 \"BASIC\"\n");
-			sb.append(".byte $0c,$08,$0a,$00,$9e,$20,$34,$30,$39,$36,$00,$00,$00\n\n");
+			appendBasicSysStub(sb, start);
 
-			sb.append("*=$" + hex4(LOAD_ADDR) + " \"INIT\"\n");
+			sb.append("*=$" + hex4(start) + " \"INIT\"\n");
 			sb.append("start:\n");
 			sb.append("  jsr init\n");
 			if (installIrq) {
@@ -157,6 +173,7 @@ public final class SIDScoreExporter {
 				sb.append("  jsr install_irq\n");
 			}
 			sb.append("  rts\n\n");
+			if (standalone) sb.append("play:\n  jmp play_frame\n");
 		}
 
 		sb.append("init:\n");
@@ -504,8 +521,8 @@ public final class SIDScoreExporter {
 			sb.append("  .byte 0\n\n");
 		}
 
-		if (!module) sb.append("*=$" + hex4(PLAY_ADDR) + " \"PLAYER\"\n");
-		sb.append("play:\n");
+		if (!module && !standalone) sb.append("*=$" + hex4(play) + " \"PLAYER\"\n");
+		sb.append(standalone ? "play_frame:\n" : "play:\n");
 		sb.append("  lda TMP_PTR\n");
 		sb.append("  sta tmp_ptr_save\n");
 		sb.append("  lda TMP_PTR+1\n");
@@ -559,13 +576,15 @@ public final class SIDScoreExporter {
 			if (profiles.size() > 1) {
 				appendSwitchingInstruments(sb, score, v, profiles);
 			} else {
-				appendInstrumentSequences(sb, score, v, vibratoTables.byVoice().get(v), filterRouteMask);
+				var voice = score.voices().get(v);
+				instrumentRoutines(score, v, voice == null ? null : voice.instrument(),
+						vibratoTables.byVoice().get(v), filterRouteMask).values().forEach(sb::append);
 			}
 			appendApplyNote(sb, "v" + v, v);
 		}
 
 		if (installIrq) {
-			appendPrgVisuals(sb, score);
+			appendPrgVisuals(sb, score, init, play);
 		}
 
 		if (!module) sb.append("*=* \"DATA\"\n");
@@ -1230,8 +1249,8 @@ public final class SIDScoreExporter {
 		sb.append("  rts\n\n");
 	}
 
-	private void appendPrgVisuals(StringBuilder sb, SIDScoreIR.TimedScore score) {
-		List<PrgScreenLine> lines = prgScreenLines(score);
+	private void appendPrgVisuals(StringBuilder sb, SIDScoreIR.TimedScore score, int init, int play) {
+		List<PrgScreenLine> lines = prgScreenLines(score, init, play);
 
 		sb.append("sidscore_prg_visual_init:\n");
 		sb.append("  lda #$06\n");
@@ -1283,7 +1302,7 @@ public final class SIDScoreExporter {
 		sb.append("  .byte $06, $0e, $03, $0f, $01, $0f, $03, $0e, $06, $0e, $03, $0d, $01, $0d, $03, $0e\n\n");
 	}
 
-	private List<PrgScreenLine> prgScreenLines(SIDScoreIR.TimedScore score) {
+	private List<PrgScreenLine> prgScreenLines(SIDScoreIR.TimedScore score, int init, int play) {
 		List<PrgScreenLine> lines = new ArrayList<>();
 		String title = score.title().orElse("Untitled");
 		String author = score.author().orElse("Unknown author");
@@ -1298,7 +1317,7 @@ public final class SIDScoreExporter {
 		lines.add(new PrgScreenLine(6, 2, 1, fitScreenText("RELEASED: " + released, 36)));
 		lines.add(new PrgScreenLine(8, 2, 13, fitScreenText("SYSTEM: " + system + "  TEMPO: " + tempo, 36)));
 		lines.add(centeredPrgLine(11, 7, "MADE WITH SIDSCORE"));
-		lines.add(centeredPrgLine(13, 15, "INIT $" + hex4(INIT_ADDR) + "  PLAY $" + hex4(PLAY_ADDR)));
+		lines.add(centeredPrgLine(13, 15, "INIT $" + hex4(init) + "  PLAY $" + hex4(play)));
 		return lines;
 	}
 
@@ -1862,56 +1881,6 @@ public final class SIDScoreExporter {
 		return Math.max(1, a);
 	}
 
-	private SIDScoreIR.TableIR resolvePwTable(SIDScoreIR.TimedScore score, int voiceIndex) {
-		SIDScoreIR.TimedVoice tv = score.voices().get(voiceIndex);
-		if (tv == null)
-			return null;
-		SIDScoreIR.InstrumentIR instr = tv.instrument();
-		if (instr == null || instr.pwSeq().isEmpty())
-			return null;
-		return score.tables().get(instr.pwSeq().get());
-	}
-
-	private SIDScoreIR.TableIR resolveWaveTable(SIDScoreIR.TimedScore score, int voiceIndex) {
-		SIDScoreIR.TimedVoice tv = score.voices().get(voiceIndex);
-		if (tv == null)
-			return null;
-		SIDScoreIR.InstrumentIR instr = tv.instrument();
-		if (instr == null || instr.waveSeq().isEmpty())
-			return null;
-		return score.tables().get(instr.waveSeq().get());
-	}
-
-	private SIDScoreIR.TableIR resolveGateTable(SIDScoreIR.TimedScore score, int voiceIndex) {
-		SIDScoreIR.TimedVoice tv = score.voices().get(voiceIndex);
-		if (tv == null)
-			return null;
-		SIDScoreIR.InstrumentIR instr = tv.instrument();
-		if (instr == null || instr.gateSeq().isEmpty())
-			return null;
-		return score.tables().get(instr.gateSeq().get());
-	}
-
-	private SIDScoreIR.TableIR resolvePitchTable(SIDScoreIR.TimedScore score, int voiceIndex) {
-		SIDScoreIR.TimedVoice tv = score.voices().get(voiceIndex);
-		if (tv == null)
-			return null;
-		SIDScoreIR.InstrumentIR instr = tv.instrument();
-		if (instr == null || instr.pitchSeq().isEmpty())
-			return null;
-		return score.tables().get(instr.pitchSeq().get());
-	}
-
-	private SIDScoreIR.TableIR resolveFilterTable(SIDScoreIR.TimedScore score, int voiceIndex) {
-		SIDScoreIR.TimedVoice tv = score.voices().get(voiceIndex);
-		if (tv == null)
-			return null;
-		SIDScoreIR.InstrumentIR instr = tv.instrument();
-		if (instr == null || instr.filterModeMask() == 0 || instr.filterSeq().isEmpty())
-			return null;
-		return score.tables().get(instr.filterSeq().get());
-	}
-
 	private static String pwTableLabel(String name) {
 		return "pw_table_" + name;
 	}
@@ -1934,6 +1903,13 @@ public final class SIDScoreExporter {
 
 	private static String filterTableLabel(String name) {
 		return "filter_table_" + name;
+	}
+
+	// A step is applied on its load frame. Store only the remaining frames.
+	// Carry stays clear for HOLD (zero duration) through the subsequent LDA/STA/INY.
+	private void appendTableDuration(StringBuilder sb, String cnt) {
+		sb.append("  sec\n  lda (TMP_PTR),y\n  sbc #1\n  sta " + cnt + "\n");
+		sb.append("  iny\n  lda (TMP_PTR),y\n  sbc #0\n  sta " + cnt + "+1\n");
 	}
 
 	private void appendPwmUpdate(StringBuilder sb, String label, int voiceIndex, SIDScoreIR.TableIR pwTable) {
@@ -1988,20 +1964,14 @@ public final class SIDScoreExporter {
 			sb.append("  asl\n");
 			sb.append("  asl\n");
 			sb.append("  tay\n");
-			sb.append("  lda (TMP_PTR),y\n");
-			sb.append("  sta " + cnt + "\n");
-			sb.append("  iny\n");
-			sb.append("  lda (TMP_PTR),y\n");
-			sb.append("  sta " + cnt + "+1\n");
+			appendTableDuration(sb, cnt);
 			sb.append("  iny\n");
 			sb.append("  lda (TMP_PTR),y\n");
 			sb.append("  sta " + pw + "\n");
 			sb.append("  iny\n");
 			sb.append("  lda (TMP_PTR),y\n");
 			sb.append("  sta " + pw + "+1\n");
-			sb.append("  lda " + cnt + "\n");
-			sb.append("  ora " + cnt + "+1\n");
-			sb.append("  beq " + label + "_pwm_hold\n");
+			sb.append("  bcc " + label + "_pwm_hold\n");
 			sb.append("  inc " + idx + "\n");
 			sb.append("  jmp " + label + "_pwm_write\n");
 			sb.append(label + "_pwm_hold:\n");
@@ -2129,11 +2099,7 @@ public final class SIDScoreExporter {
 			sb.append("  asl\n");
 			sb.append("  asl\n");
 			sb.append("  tay\n");
-			sb.append("  lda (TMP_PTR),y\n");
-			sb.append("  sta " + cnt + "\n");
-			sb.append("  iny\n");
-			sb.append("  lda (TMP_PTR),y\n");
-			sb.append("  sta " + cnt + "+1\n");
+			appendTableDuration(sb, cnt);
 			sb.append("  iny\n");
 			sb.append("  lda (TMP_PTR),y\n");
 			sb.append("  sta " + waveBits + "\n");
@@ -2146,9 +2112,7 @@ public final class SIDScoreExporter {
 			sb.append("  iny\n");
 			sb.append("  lda (TMP_PTR),y\n");
 			sb.append("  sta " + waveMode + "\n");
-			sb.append("  lda " + cnt + "\n");
-			sb.append("  ora " + cnt + "+1\n");
-			sb.append("  beq " + label + "_wave_hold\n");
+			sb.append("  bcc " + label + "_wave_hold\n");
 			sb.append("  inc " + idx + "\n");
 			sb.append("  jmp " + label + "_wave_write\n");
 			sb.append(label + "_wave_hold:\n");
@@ -2335,17 +2299,11 @@ public final class SIDScoreExporter {
 			sb.append("  asl\n");
 			sb.append("  asl\n");
 			sb.append("  tay\n");
-			sb.append("  lda (TMP_PTR),y\n");
-			sb.append("  sta " + cnt + "\n");
-			sb.append("  iny\n");
-			sb.append("  lda (TMP_PTR),y\n");
-			sb.append("  sta " + cnt + "+1\n");
+			appendTableDuration(sb, cnt);
 			sb.append("  iny\n");
 			sb.append("  lda (TMP_PTR),y\n");
 			sb.append("  sta " + gateOn + "\n");
-			sb.append("  lda " + cnt + "\n");
-			sb.append("  ora " + cnt + "+1\n");
-			sb.append("  beq " + label + "_gate_hold\n");
+			sb.append("  bcc " + label + "_gate_hold\n");
 			sb.append("  inc " + idx + "\n");
 			sb.append("  jmp " + label + "_gate_write\n");
 			sb.append(label + "_gate_hold:\n");
@@ -2432,17 +2390,11 @@ public final class SIDScoreExporter {
 			sb.append("  asl\n");
 			sb.append("  asl\n");
 			sb.append("  tay\n");
-			sb.append("  lda (TMP_PTR),y\n");
-			sb.append("  sta " + cnt + "\n");
-			sb.append("  iny\n");
-			sb.append("  lda (TMP_PTR),y\n");
-			sb.append("  sta " + cnt + "+1\n");
+			appendTableDuration(sb, cnt);
 			sb.append("  iny\n");
 			sb.append("  lda (TMP_PTR),y\n");
 			sb.append("  sta " + pitchOff + "\n");
-			sb.append("  lda " + cnt + "\n");
-			sb.append("  ora " + cnt + "+1\n");
-			sb.append("  beq " + label + "_pitch_hold\n");
+			sb.append("  bcc " + label + "_pitch_hold\n");
 			sb.append("  inc " + idx + "\n");
 			sb.append("  jsr " + applyNote + "\n");
 			sb.append("  rts\n");
@@ -2691,20 +2643,14 @@ public final class SIDScoreExporter {
 			sb.append("  asl\n");
 			sb.append("  asl\n");
 			sb.append("  tay\n");
-			sb.append("  lda (TMP_PTR),y\n");
-			sb.append("  sta " + cnt + "\n");
-			sb.append("  iny\n");
-			sb.append("  lda (TMP_PTR),y\n");
-			sb.append("  sta " + cnt + "+1\n");
+			appendTableDuration(sb, cnt);
 			sb.append("  iny\n");
 			sb.append("  lda (TMP_PTR),y\n");
 			sb.append("  sta " + cutoff + "\n");
 			sb.append("  iny\n");
 			sb.append("  lda (TMP_PTR),y\n");
 			sb.append("  sta " + cutoff + "+1\n");
-			sb.append("  lda " + cnt + "\n");
-			sb.append("  ora " + cnt + "+1\n");
-			sb.append("  beq " + label + "_filter_hold\n");
+			sb.append("  bcc " + label + "_filter_hold\n");
 			sb.append("  inc " + idx + "\n");
 			sb.append("  jmp " + label + "_filter_write\n");
 			sb.append(label + "_filter_hold:\n");
@@ -2834,7 +2780,7 @@ public final class SIDScoreExporter {
 			for (SIDScoreIR.TableStepIR step : table.steps()) {
 				int dur = step.hold() ? 0 : step.durationFrames();
 				int gate = step.value() != 0 ? 1 : 0;
-				sb.append("  .word $" + hex4(dur) + ", $" + hex2(gate) + ", $00\n");
+				sb.append("  .word $" + hex4(dur) + "\n  .byte $" + hex2(gate) + ", $00\n");
 			}
 			sb.append("\n");
 		}
@@ -2857,7 +2803,7 @@ public final class SIDScoreExporter {
 				if (offset > 127)
 					offset = 127;
 				int offByte = offset & 0xFF;
-				sb.append("  .word $" + hex4(dur) + ", $" + hex2(offByte) + ", $00\n");
+				sb.append("  .word $" + hex4(dur) + "\n  .byte $" + hex2(offByte) + ", $00\n");
 			}
 			sb.append("\n");
 		}
@@ -2929,59 +2875,74 @@ public final class SIDScoreExporter {
 		return profiles;
 	}
 
-	private static final List<String> INSTRUMENT_ROUTINES = List.of("pwm", "waveseq", "gateseq",
-			"pitchseq", "vibseq", "filterseq");
-
-	private void appendInstrumentVectors(StringBuilder sb, int voice, int profile) {
+	private Map<String, String> instrumentRoutines(SIDScoreIR.TimedScore score, int voice,
+			SIDScoreIR.InstrumentIR instrument, VibratoTable vibrato, int routes) {
 		String label = "v" + voice;
-		for (String routine : INSTRUMENT_ROUTINES) {
-			for (String action : List.of("update", "reset")) {
-				String name = label + "_" + routine + "_" + action;
-				String target = label + "_instrument_" + profile + "." + name;
-				sb.append("  lda #<" + target + "\n  sta " + name + "_vector\n");
-				sb.append("  lda #>" + target + "\n  sta " + name + "_vector+1\n");
-			}
-		}
+		Map<String, String> routines = new LinkedHashMap<>();
+		StringBuilder body = new StringBuilder();
+		appendPwmUpdate(body, label, voice, instrument == null ? null : instrument.pwSeq().map(score.tables()::get).orElse(null));
+		routines.put("pwm", body.toString());
+		body.setLength(0);
+		appendWaveSeqUpdate(body, label, voice, instrument == null ? null : instrument.waveSeq().map(score.tables()::get).orElse(null));
+		routines.put("waveseq", body.toString());
+		body.setLength(0);
+		appendGateSeqUpdate(body, label, voice, instrument == null ? null : instrument.gateSeq().map(score.tables()::get).orElse(null));
+		routines.put("gateseq", body.toString());
+		body.setLength(0);
+		appendPitchSeqUpdate(body, label, voice, instrument == null ? null : instrument.pitchSeq().map(score.tables()::get).orElse(null));
+		routines.put("pitchseq", body.toString());
+		body.setLength(0);
+		appendVibSeqUpdate(body, label, voice, vibrato);
+		routines.put("vibseq", body.toString());
+		body.setLength(0);
+		appendFilterSeqUpdate(body, label, voice, instrument == null ? null : instrument.filterSeq().map(score.tables()::get).orElse(null), routes);
+		routines.put("filterseq", body.toString());
+		return routines;
 	}
 
-	private void appendInstrumentSequences(StringBuilder sb, SIDScoreIR.TimedScore score, int voice,
-			VibratoTable vibrato, int routes) {
-		String label = "v" + voice;
-		appendPwmUpdate(sb, label, voice, resolvePwTable(score, voice));
-		appendWaveSeqUpdate(sb, label, voice, resolveWaveTable(score, voice));
-		appendGateSeqUpdate(sb, label, voice, resolveGateTable(score, voice));
-		appendPitchSeqUpdate(sb, label, voice, resolvePitchTable(score, voice));
-		appendVibSeqUpdate(sb, label, voice, vibrato);
-		appendFilterSeqUpdate(sb, label, voice, resolveFilterTable(score, voice), routes);
-	}
-
-	/** Scoped code shares the outer voice state; vectors select the active instrument's table routines. */
+	/** Share complete update/reset pairs within a voice. Identical code includes
+	 * identical resolved table labels, so different tables keep distinct targets. */
 	private void appendSwitchingInstruments(StringBuilder sb, SIDScoreIR.TimedScore score, int voice,
 			List<SIDScoreIR.InstrumentIR> profiles) {
 		String label = "v" + voice;
-		for (String routine : INSTRUMENT_ROUTINES) {
+		List<Map<String, String>> routines = new ArrayList<>();
+		List<StringBuilder> inits = new ArrayList<>(), bodies = new ArrayList<>();
+		for (int i = 0; i < profiles.size(); i++) {
+			var instrument = profiles.get(i);
+			var vibrato = profileVibrato(score, score.voices().get(voice), instrument, i);
+			routines.add(instrumentRoutines(score, voice, instrument, vibrato,
+					instrument.filterModeMask() != 0 ? 1 << (voice - 1) : 0));
+			var init = new StringBuilder();
+			appendInstrumentInit(init, instrument, voice, false);
+			inits.add(init);
+			var body = new StringBuilder();
+			if (vibrato != null) appendVibratoTables(body, List.of(vibrato));
+			bodies.add(body);
+		}
+
+		for (String routine : routines.getFirst().keySet()) {
+			Map<String, Integer> owners = new LinkedHashMap<>();
+			for (int i = 0; i < profiles.size(); i++) owners.putIfAbsent(routines.get(i).get(routine), i);
+			if (owners.size() == 1) {
+				// Direct calls need neither vector storage nor per-switch setup.
+				sb.append(routines.getFirst().get(routine));
+				continue;
+			}
+			owners.forEach((code, index) -> bodies.get(index).append(code));
 			for (String action : List.of("update", "reset")) {
 				String name = label + "_" + routine + "_" + action;
-				sb.append(name + ":\n  jmp (" + name + "_vector)\n  .align 2 // Avoid the 6502 indirect-JMP page-boundary bug.\n" + name + "_vector:\n  .word 0\n");
+				sb.append(name + ":\n  jmp (" + name + "_vector)\n  .align 2 // Avoid indirect-JMP page wrap.\n" + name + "_vector:\n  .word 0\n");
+				for (int i = 0; i < profiles.size(); i++) {
+					int owner = owners.get(routines.get(i).get(routine));
+					String target = label + "_instrument_" + owner + "." + name;
+					inits.get(i).append("  lda #<" + target + "\n  sta " + name + "_vector\n");
+					inits.get(i).append("  lda #>" + target + "\n  sta " + name + "_vector+1\n");
+				}
 			}
 		}
 		for (int i = 0; i < profiles.size(); i++) {
-			SIDScoreIR.InstrumentIR instrument = profiles.get(i);
-			Map<Integer, SIDScoreIR.TimedVoice> voices = new LinkedHashMap<>(score.voices());
-			SIDScoreIR.TimedVoice original = voices.get(voice);
-			voices.put(voice, new SIDScoreIR.TimedVoice(voice, instrument, original.events()));
-			SIDScoreIR.TimedScore profileScore = new SIDScoreIR.TimedScore(score.title(), score.author(), score.released(),
-					score.tempoBpm(), score.ticksPerWhole(), score.defaultSwing(), score.system(), score.tables(),
-					score.effects(), voices, score.subtunes(), score.tempoChanges());
-			VibratoTable vibrato = profileVibrato(score, original, instrument, i);
 			sb.append(".namespace " + label + "_instrument_" + i + " {\ninit:\n");
-			appendInstrumentInit(sb, instrument, voice, false);
-			appendInstrumentVectors(sb, voice, i);
-			sb.append("  rts\n");
-			appendInstrumentSequences(sb, profileScore, voice, vibrato,
-					instrument.filterModeMask() != 0 ? 1 << (voice - 1) : 0);
-			if (vibrato != null) appendVibratoTables(sb, List.of(vibrato));
-			sb.append("}\n");
+			sb.append(inits.get(i)).append("  rts\n").append(bodies.get(i)).append("}\n");
 		}
 	}
 

@@ -40,6 +40,11 @@ public final class SidScoreDriverBackend implements SidDriverBackend {
 	}
 
 	@Override
+	public void writeStandaloneAsm(SIDScoreIR.TimedScore score, Path outAsm) throws IOException {
+		exporter.writeStandaloneAsm(score, outAsm);
+	}
+
+	@Override
 	public DriverAddresses psidAddresses() {
 		return new DriverAddresses(
 				SIDScoreExporter.BASIC_LOAD_ADDR,

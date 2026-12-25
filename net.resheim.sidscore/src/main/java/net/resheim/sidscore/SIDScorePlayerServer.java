@@ -550,7 +550,7 @@ public final class SIDScorePlayerServer {
 		deleteIfExists(outputPath);
 
 		switch (format) {
-		case ASM -> defaultDriver().writeAsm(timed, outputPath, true);
+		case ASM -> defaultDriver().writeStandaloneAsm(timed, outputPath);
 		case PRG -> writePrgExport(timed, outputPath);
 		case SID -> writeSidExport(timed, sidModel, outputPath);
 		case WAV -> new RealtimeAudioPlayer(sidModel).renderToWav(timed, outputPath);
@@ -561,7 +561,7 @@ public final class SIDScorePlayerServer {
 		Path workDir = Files.createTempDirectory("sidscore-srap-export-");
 		try {
 			Path asmPath = workDir.resolve("export.asm");
-			defaultDriver().writeAsm(timed, asmPath, true);
+			defaultDriver().writeStandaloneAsm(timed, asmPath);
 			new SIDScoreExporter().assemble(asmPath, outputPath);
 		} finally {
 			deleteRecursively(workDir);

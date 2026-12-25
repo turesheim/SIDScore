@@ -390,7 +390,7 @@ import java.util.stream.Collectors;
 
       if (asmForPrg != null && !prgBundleExport && !asmOnlyPrgBundleExport) {
         deleteIfExists(asmForPrg);
-        driver.writeAsm(timed, asmForPrg, true);
+        driver.writeStandaloneAsm(timed, asmForPrg);
         System.out.println("ASM: " + asmForPrg);
       }
       if (asmForSid != null && (asmForPrg == null || !asmForSid.equals(asmForPrg))) {
@@ -418,7 +418,7 @@ import java.util.stream.Collectors;
           if (asmForPrg == null) {
             asmForPrg = withExtension(prgForPrg, ".asm");
             deleteIfExists(asmForPrg);
-            driver.writeAsm(timed, asmForPrg, true);
+            driver.writeStandaloneAsm(timed, asmForPrg);
             System.out.println("ASM: " + asmForPrg);
           }
           deleteIfExists(prgForPrg);
