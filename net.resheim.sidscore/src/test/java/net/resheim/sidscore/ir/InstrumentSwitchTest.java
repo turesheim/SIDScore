@@ -31,6 +31,26 @@ public class InstrumentSwitchTest {
 			""";
 
 	@Test
+	public void bareInstrumentNamesAreEquivalentToExplicitChanges() {
+		String explicit = "VOICE 1 lead: O4 L8 ( C INSTR=comet D INSTR=lead )x2 "
+				+ "(leg) E INSTR=comet F (end) INSTR=drum X INSTR=lead G\n"
+				+ "INSTR comet WAVE=TRI ADSR=0,0,15,0";
+		String body = explicit.replace("INSTR=", "");
+		assertEquals(resolve(explicit).voices().get(1).events(), resolve(body).voices().get(1).events());
+	}
+
+	@Test
+	public void bareNamesMustMatchAnInstrumentExactly() {
+		for (String name : List.of("missing", "Bass", "shape")) {
+			var error = assertThrows(IllegalStateException.class, () -> parse(
+					"TABLE wave shape { TRI HOLD }\nTUNE 2 { VOICE 1 lead: C " + name + " D }"));
+			assertTrue(error.getMessage().contains("TUNE 2 VOICE 1 references undefined instrument: " + name));
+		}
+		assertThrows(IllegalStateException.class, () -> resolve("VOICE 1 lead: C bass & C"));
+		assertThrows(ScoreBuildingListener.ValidationException.class, () -> resolve("VOICE 1 lead: T{ C bass D E }"));
+	}
+
+	@Test
 	public void changesPersistThroughRepeatsAndLegatoWithoutConsumingTime() {
 		var score = resolve("VOICE 1 lead: L4 ( C INSTR=bass D INSTR=lead )x2 "
 				+ "(leg) E INSTR=bass F G (end) A\nVOICE 2 lead: B");

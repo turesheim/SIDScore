@@ -322,8 +322,9 @@ voiceItem
   | repeat
   ;
 
+// Both forms resolve against the score's instrument map after all declarations.
 instrumentChange
-  : INSTR EQ ID
+  : (INSTR EQ)? ID
   ;
 
 noteOrRestOrHit
