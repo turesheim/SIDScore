@@ -250,4 +250,27 @@ public class VoiceCompressionTest {
 		assertEquals(full.substring(full.indexOf("v1_data:")), specialized.substring(specialized.indexOf("v1_data:")));
 		assertTrue(specialized.length() < full.length());
 	}
+
+	@Test public void sharedRicochetPlayerMatchesSeparateEngines() throws Exception {
+		Path root = Files.exists(Path.of("tools")) ? Path.of("") : Path.of("..");
+		Path source = root.resolve("examples/games/Ricochet.sidscore").toAbsolutePath();
+		var parser = new SIDScoreParser(new CommonTokenStream(new SIDScoreLexer(CharStreams.fromPath(source))));
+		var builder = new ScoreBuildingListener(source);
+		ParseTreeWalker.DEFAULT.walk(builder, parser.file());
+		assertEquals(0, parser.getNumberOfSyntaxErrors());
+		var tunes = new SIDScoreModuleExporter().resolveTunes(builder.buildScoreIR());
+		assertEquals(10, tunes.size());
+		var exporter = new SIDScoreExporter();
+		Path dir = folder.getRoot().toPath();
+		for (boolean shared : List.of(false, true)) {
+			String name = shared ? "bank" : "separate";
+			Path asm = dir.resolve(name + ".asm");
+			Files.writeString(asm, "*=$1800\n.word Score.init, Score.play, Score.tune5.effect_Launch\n"
+					+ exporter.toModuleAsm(tunes, "Score", shared));
+			exporter.assemble(asm, dir.resolve(name + ".prg"));
+		}
+		// Exclude load address and the test host's three entry vectors.
+		assertTrue(Files.size(dir.resolve("bank.prg")) - 8 < 12 * 1024);
+		probe("bank");
+	}
 }

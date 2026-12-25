@@ -151,9 +151,29 @@ def selector(directory):
             raise AssertionError(f'selector stalled at {cpu.pc:04x}')
 
 
+def bank(directory):
+    players = []
+    for name in ('separate', 'bank'):
+        data = (directory / (name + '.prg')).read_bytes()
+        players.append((machine(data), [word(data, i) for i in (2, 4, 6)]))
+    # Keep both machines alive through tune changes, effects and a restart.
+    for tune in [*range(1, 11), 1]:
+        for frame in range({1: 1650, 2: 200, 3: 500, 4: 812, 10: 1570}.get(tune, 60)):
+            traces = []
+            for cpu, (init, play, launch) in players:
+                writes = call(cpu, init, tune) if frame == 0 else []
+                if frame in (173, 559, 1420):
+                    writes.extend(call(cpu, launch))
+                writes.extend(call(cpu, play))
+                traces.append(writes)
+            assert traces[0] == traces[1], (tune, frame, traces)
+
+
 if __name__ == '__main__':
     directory = Path(sys.argv[1])
-    if sys.argv[2] == 'tables':
+    if sys.argv[2] == 'bank':
+        bank(directory)
+    elif sys.argv[2] == 'tables':
         tables(directory)
     elif sys.argv[2] == 'vibrato':
         vibrato(directory, sys.argv[3])

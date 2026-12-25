@@ -21,12 +21,12 @@ record VoiceFeatures(boolean gate, boolean wave, boolean pwm, boolean pitch, boo
 				profiles.stream().anyMatch(i -> i.filterModeMask() != 0));
 	}
 
-	void appendCalls(StringBuilder out, String voice, String action) {
+	void appendCalls(StringBuilder out, String voice, String action, boolean includeVibrato) {
 		if (gate) out.append("  jsr " + voice + "_gateseq_" + action + "\n");
 		if (wave) out.append("  jsr " + voice + "_waveseq_" + action + "\n");
 		if (pwm) out.append("  jsr " + voice + "_pwm_" + action + "\n");
 		if (pitch) out.append("  jsr " + voice + "_pitchseq_" + action + "\n");
-		if (vibrato) out.append("  jsr " + voice + "_vibseq_" + action + "\n");
+		if (vibrato && includeVibrato) out.append("  jsr " + voice + "_vibseq_" + action + "\n");
 		if (filter) out.append("  jsr " + voice + "_filterseq_" + action + "\n");
 	}
 

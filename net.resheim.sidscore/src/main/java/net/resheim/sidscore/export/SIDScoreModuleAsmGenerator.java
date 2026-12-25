@@ -15,7 +15,7 @@ final class SIDScoreModuleAsmGenerator {
 	private SIDScoreModuleAsmGenerator() {}
 
 	static String generate(List<SIDScoreIR.TimedScore> tunes, String namespace,
-			Function<SIDScoreIR.TimedScore, String> musicGenerator) {
+			Function<SIDScoreIR.TimedScore, String> musicGenerator, boolean shared) {
 		if (tunes == null || tunes.isEmpty()) throw new IllegalArgumentException("At least one tune is required");
 		if (namespace == null || !namespace.matches("[A-Za-z_][A-Za-z0-9_]*")) {
 			throw new IllegalArgumentException("Invalid KickAssembler namespace: " + namespace);
@@ -41,11 +41,15 @@ final class SIDScoreModuleAsmGenerator {
 					.append("  rts\nsidscore_init_next_").append(i).append(":\n");
 		}
 		out.append("  rts\n\nplay:\n");
-		for (int i = 1; i <= tunes.size(); i++) {
-			out.append("  lda sidscore_selected_tune\n  cmp #").append(i)
-					.append("\n  bne sidscore_play_next_").append(i).append("\n")
-					.append("  jsr tune").append(i).append(".play\n")
-					.append("sidscore_play_next_").append(i).append(":\n");
+		if (shared) {
+			out.append("  jsr tune1.play\n");
+		} else {
+			for (int i = 1; i <= tunes.size(); i++) {
+				out.append("  lda sidscore_selected_tune\n  cmp #").append(i)
+						.append("\n  bne sidscore_play_next_").append(i).append("\n")
+						.append("  jsr tune").append(i).append(".play\n")
+						.append("sidscore_play_next_").append(i).append(":\n");
+			}
 		}
 		out.append("  jsr sidscore_restore_globals\n  jsr effects_play\n  jmp sidscore_publish_globals\n\n");
 		for (int i = 1; i <= tunes.size(); i++) {
@@ -74,7 +78,7 @@ final class SIDScoreModuleAsmGenerator {
 			SIDScoreIR.TimedScore score = tunes.get(i - 1);
 			out.append(".namespace tune").append(i).append(" {\n");
 			// Each intercepted STA remains three bytes, preserving existing branch distances.
-			String music = musicGenerator.apply(score);
+			String music = shared && i > 1 ? "init:\n  jmp tune1.init\nplay:\n  jmp tune1.play\n" : musicGenerator.apply(score);
 			for (int register = 0; register < 21; register++) {
 				music = music.replace("  sta $" + String.format("%04X", 0xd400 + register) + "\n",
 						"  jsr sidscore_write_" + register + "\n");

@@ -87,7 +87,7 @@ public final class SIDScoreModuleExporter {
 		}
 	}
 
-	private List<SIDScoreIR.TimedScore> resolveTunes(SIDScoreIR.ScoreIR score) throws IOException {
+	List<SIDScoreIR.TimedScore> resolveTunes(SIDScoreIR.ScoreIR score) throws IOException {
 		List<SIDScoreIR.TimedScore> tunes = new ArrayList<>();
 		tunes.add(new SIDScoreIR.Resolver().resolve(score).timedScore());
 		Map<Integer, SIDScoreIR.TimedScore> additional = new TreeMap<>();

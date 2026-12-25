@@ -1376,7 +1376,10 @@ public final class RealtimeAudioPlayer {
 		private int loopEnd = -1;
 		private int passesLeft;
 
-		private void setLoop(SIDScoreIR.FrameLoop loop) {
+		boolean activeEvent() { return active; }
+		SIDScoreIR.AdsrIR adsr() { return instr.adsr(); }
+
+		void setLoop(SIDScoreIR.FrameLoop loop) {
 			loopStart = FrameEventCompiler.eventIndex(events, loop.start());
 			loopEnd = FrameEventCompiler.eventIndex(events, loop.end());
 			passesLeft = loop.passes();
@@ -2678,6 +2681,10 @@ public final class RealtimeAudioPlayer {
 		private double band = 0.0;
 		private double f = 0.0;
 		private double q = 1.0;
+
+		int cutoff() { return cutoff; }
+		int resonance() { return resonance; }
+		int modeMask() { return modeMask; }
 
 		FilterRuntime(double frameRate) {
 			this.frameRate = frameRate;

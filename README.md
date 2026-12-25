@@ -266,9 +266,9 @@ These are measured peaks, not a bound on arbitrary scores.
 
 | Score | System | Inline bytes | Optimized bytes | Saved | Inline peak cycles | Optimized peak cycles |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Ricochet | PAL | 18,762 | 6,386 | 12,376 | 4,079 | 2,409 |
-| Forbidden Forest | NTSC | 10,461 | 5,171 | 5,290 | 1,648 | 1,025 |
-| Wizball | PAL | 6,185 | 1,839 | 4,346 | 1,065 | 722 |
+| Ricochet | PAL | 18,762 | 6,020 | 12,742 | 4,079 | 2,319 |
+| Forbidden Forest | NTSC | 10,461 | 5,135 | 5,326 | 1,648 | 1,031 |
+| Wizball | PAL | 6,185 | 1,845 | 4,340 | 1,065 | 739 |
 
 Pitch-relative vibrato costs extra CPU when several voices bend at once.
 A separate 240-frame PAL test with three voices using `VIBRATO=0,16,64,0`
@@ -276,13 +276,26 @@ peaked at 3,495 cycles, up from 1,636 with fixed frequency deltas.
 The shared scaler temporarily uses three stack bytes for its call and
 saved sign. It reuses the player's existing zero-page scratch space.
 
-The ten-selection Ricochet PRG shrank from 58,199 to 21,265 bytes on
-disk. It loads through `$5B0F`. Its relocated selector and data occupy
-`$2D00` through `$7F0F` before page rounding. The load size excludes the
+The ten-selection Ricochet PRG shrank from 58,199 to 20,617 bytes on
+disk. It loads through `$5887`. Its relocated selector and data occupy
+`$2C00` through `$7B87` before page rounding. The load size excludes the
 space reserved at runtime for the unpacked player. The selector keeps
 the existing CLI limitation for effect-only tunes described above.
 
-Run `mvn -f net.resheim.sidscore/pom.xml -Dtest=VoiceCompressionTest test`
+For games, the callable Ricochet module uses 11,883 bytes for all ten
+selections, including effects and player state. Separate music engines
+in the same build use 24,193 bytes. The shared engine indexes each
+voice's event streams by tune. Sharing requires matching video systems
+and tables, one-byte event indices, and either no loop or an infinite
+loop from the start. Other modules retain separate engines. The game
+owns the IRQ and calls play once per frame.
+
+The player prepares pitch, pulse width and waveform before opening the
+gate. `PlaybackFidelityTest` compares SID settings against SRAP at frame
+midpoints and checks for intermediate gate-on writes. It does not model
+analog output or measure perceived loudness.
+
+Run `mvn -f net.resheim.sidscore/pom.xml -Dtest=VoiceCompressionTest,PlaybackFidelityTest test`
 to compare ordered SID register writes per frame, exercise module effects
 and restarts, and verify reconstructed player images against standalone PRGs.
 
