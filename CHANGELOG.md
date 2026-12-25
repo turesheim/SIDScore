@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Switch instruments within a voice using `INSTR=<name>` in playback and exports.
+
+### Changed
+
+- Updated the language and server specifications for 0.8.0 and replaced the waveform diagrams with SVGs.
+
 ## [0.8.0] - 2026-10-11
 
 ### Added
