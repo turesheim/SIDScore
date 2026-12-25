@@ -29,6 +29,7 @@ Statement types:
 - Instrument definitions
 - Effect definitions
 - Timing state statements
+- Tune loop declarations
 - Voice blocks
 
 Lines starting with `;` are comments and MUST be ignored.
@@ -190,7 +191,21 @@ Each inline or imported tune specifies its own loop. A tune without a loop plays
 - Loops require at least one musical voice with positive duration. Effects run on
   their own timeline and do not restart when the music jumps.
 - WAV rendering defaults to one pass for an endless loop. The CLI option
-  `--loops N` overrides the pass count for WAV rendering only.
+  `--loops N` overrides the pass count for WAV rendering only. It requires a
+  loop declaration and accepts 1–255 total passes.
+
+In this example the first bar plays once. Both voices play the second bar
+three times, then finish on the third bar.
+
+```sidscore
+TEMPO 120
+TIME 4/4
+LOOP FROM 2 TO 2 TIMES 3
+INSTR lead WAVE=PULSE ADSR=0,4,10,4 PW=$0800
+INSTR bass WAVE=TRI ADSR=0,3,9,3
+VOICE 1 lead: O4 C1 D4 E4 G4 E4 C1
+VOICE 2 bass: O2 C1 G2 G2 C1
+```
 
 ## 4. Wavetable Format
 
@@ -1017,6 +1032,11 @@ Rules:
 - Nested repeats are allowed
 - Repeat scopes MUST close within the same VOICE
 - `x1` is legal and repeats the body once
+
+The resolver expands `( ... )xN` within a single voice before playback. To
+repeat a shared section while storing the music once in the C64 player, use
+a [tune loop](#39-tune-loops). A bare `LOOP` inside a `TABLE` repeats only
+that table's steps.
 
 ## 12. Noise Voice and Drum Tokens
 

@@ -117,11 +117,21 @@ its own changes. Use `C4 TEMPO 60 & C4` to change tempo partway through a held n
 The Mutopia MIDI importer preserves tempo changes with these inline markers and
 keeps repeated note attacks. Instruments are embedded in each generated score.
 
-Use `LOOP FOREVER` for a repeating title theme or `LOOP FROM 5` to play four
-introductory bars once. With `LOOP FROM 5 TO 12 TIMES 4`, the player performs
-bars 5–12 four times before continuing. Each tune can have its own loop.
-The C64 player stores one copy of the section. WAV export renders an endless
-loop once by default. To hear two passes with the transition between them, run
+### Looping music and previewing Ricochet
+
+Place `LOOP FOREVER` at the top level for tune 1 or inside a `TUNE` block for
+that tune alone. Use `LOOP FROM 5` to play the first four bars once and repeat
+the rest. With `LOOP FROM 5 TO 12 TIMES 4`, the player performs bars 5–12 four
+times in total, then continues into bar 13. The C64 player stores one copy of
+the section and rewinds all voices together. See [tune loops](SIDScore_Language_Specification.md#39-tune-loops).
+
+In [Ricochet](examples/games/Ricochet.sidscore), tunes 1 (title) and 4 (high
+score) loop until stopped. Tunes 2 (start) and 3 (game over) play once.
+Tunes 5–9 preview the nine sound effects. Press Ctrl+C to stop playback.
+
+WAV export renders an endless loop once by default. Use `--loops N` with
+`--wav` to set the total pass count from 1 to 255. To hear the title theme
+return to its opening after the flute passage, render two passes.
 
 ```sh
 ./play examples/games/Ricochet.sidscore --no-play --wav /tmp/ricochet.wav --loops 2
@@ -135,11 +145,15 @@ all nine tunes exceeds the player's memory budget.
 ./play examples/games/Ricochet.sidscore --tune 1 --single-tune --no-play --sid /tmp/Ricochet.sid
 ```
 
+### Regenerating MIDI examples
+
 Regenerate the Beethoven examples from the local MIDI files:
 
 ```sh
 python3 tools/import_mutopia_beetson.py --local-midi-dir examples/L.v.Beethoven
 ```
+
+### Number notation and driver selection
 
 Number notation in `.sidscore`:
 
@@ -166,7 +180,11 @@ SRAP playback and WAV rendering support musical `VOICE` bodies and `EFFECT` time
 
 Use the embedded module API below when exporting callable effects for a host C64 program. Converted game scores can contain substantial `EFFECT` timelines, so hearing them in SRAP does not establish that an ordinary CLI export will reproduce them.
 
-Use `--tune N` to audition or render a particular tune. With multi-tune SID export, it selects the PSID's default subtune while retaining all tunes. ASM/PRG export of a score with declared subtunes includes a tune selector rather than exporting only the requested tune.
+Use `--tune N` to audition or render a particular tune. By default, SID export
+retains all tunes and uses `N` as the PSID's starting tune. ASM and PRG exports
+include a tune selector for multi-tune scores. Add `--single-tune` to export
+only tune `N` in any of these three formats. The default is tune 1.
+`--single-tune` and `--stitch` are mutually exclusive.
 
 ## Embed music and sound effects in a C64 program
 
