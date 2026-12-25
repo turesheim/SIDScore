@@ -71,6 +71,22 @@ public class ScoreMapExporterTest {
 		assertCurrentDisplayText("D", map, map.events().get(0).endFrame());
 	}
 
+	@Test
+	public void patternSpansFollowTheSelectedTuneAndRepeatedCalls() {
+		ParsedScore parsed = parse("""
+				TEMPO 120
+				INSTR lead WAVE=TRI ADSR=0,0,15,0
+				PATTERN riff { C }
+				VOICE 1 lead: @riff
+				TUNE 2 { VOICE 1 lead: (@riff)x2 G PATTERN riff { D E } }
+				""");
+		var map = ScoreMapExporter.build(101, parsed.tree(), 2, resolveInlineTune(parsed.scoreIR(), 2),
+				SOURCE_URI, SOURCE_PATH);
+		assertEquals(java.util.List.of("D", "E", "D", "E", "G"),
+				map.events().stream().filter(event -> (event.flags() & 1) != 0) // Exclude retrigger gaps.
+						.map(ScoreMapExporter.EventEntry::displayText).toList());
+	}
+
 	private static void assertCurrentDisplayText(String expected, ScoreMapExporter.ScoreMap map, long frameIndex) {
 		ScoreMapExporter.EventEntry event = eventById(map, map.activeEventId(1, frameIndex));
 		assertEquals(expected, event.displayText());

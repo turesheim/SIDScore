@@ -458,6 +458,16 @@ public interface SIDScoreParserListener extends ParseTreeListener {
 	 */
 	void exitNoteSpec(SIDScoreParser.NoteSpecContext ctx);
 	/**
+	 * Enter a parse tree produced by {@link SIDScoreParser#patternDecl}.
+	 * @param ctx the parse tree
+	 */
+	void enterPatternDecl(SIDScoreParser.PatternDeclContext ctx);
+	/**
+	 * Exit a parse tree produced by {@link SIDScoreParser#patternDecl}.
+	 * @param ctx the parse tree
+	 */
+	void exitPatternDecl(SIDScoreParser.PatternDeclContext ctx);
+	/**
 	 * Enter a parse tree produced by {@link SIDScoreParser#voiceBlock}.
 	 * @param ctx the parse tree
 	 */

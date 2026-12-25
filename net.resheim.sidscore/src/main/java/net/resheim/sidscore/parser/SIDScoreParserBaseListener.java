@@ -557,6 +557,18 @@ public class SIDScoreParserBaseListener implements SIDScoreParserListener {
 	 *
 	 * <p>The default implementation does nothing.</p>
 	 */
+	@Override public void enterPatternDecl(SIDScoreParser.PatternDeclContext ctx) { }
+	/**
+	 * {@inheritDoc}
+	 *
+	 * <p>The default implementation does nothing.</p>
+	 */
+	@Override public void exitPatternDecl(SIDScoreParser.PatternDeclContext ctx) { }
+	/**
+	 * {@inheritDoc}
+	 *
+	 * <p>The default implementation does nothing.</p>
+	 */
 	@Override public void enterVoiceBlock(SIDScoreParser.VoiceBlockContext ctx) { }
 	/**
 	 * {@inheritDoc}

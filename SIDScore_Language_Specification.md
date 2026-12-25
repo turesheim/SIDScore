@@ -158,6 +158,7 @@ TUNE <number> {
   [SYSTEM ...]
   [SWING ...]
   [LOOP ...]
+  PATTERN ...
   VOICE ...
   EFFECT ...
   ...
@@ -1041,6 +1042,32 @@ The resolver expands `( ... )xN` within a single voice before playback. To
 repeat a shared section while storing the music once in the C64 player, use
 a [tune loop](#39-tune-loops). A bare `LOOP` inside a `TABLE` repeats only
 that table's steps.
+
+### Named patterns
+
+```sidscore
+PATTERN echo { C8 R8 }
+PATTERN answer { @echo D4 }
+VOICE 1 lead: O4 (@answer)x2 O5 @echo
+```
+
+- A declaration takes the form `PATTERN <id> { <voice items> }`. Its body
+  must be nonempty. It consumes no time and has no effect until called.
+- A top-level declaration belongs to the default tune only. Each inline
+  `TUNE` has a separate namespace shared by its voices. Names are case-sensitive
+  and must be unique within their tune. A pattern and an instrument may share
+  a name. `@echo` calls a pattern, while bare `echo` selects an instrument.
+- References may precede declarations and may appear inside other patterns.
+  Undefined references and direct or indirect recursion are errors, even in
+  unused declarations. Nesting is limited to 64 calls. Each pattern and each
+  voice using patterns is limited to 1,000,000 expanded voice items, counting
+  scopes, calls and repeated bodies.
+- Expansion is equivalent to writing the body inline. It inherits the current
+  voice state and preserves changes on return. Usual rules for ties, tuplets,
+  legato, instrument selection and tune-wide tempo changes apply. Use
+  `(@echo)x4` to repeat a call four times.
+- Expansion takes place before playback and export. It does not reduce the
+  size of the generated C64 event stream.
 
 ## 12. Noise Voice and Drum Tokens
 

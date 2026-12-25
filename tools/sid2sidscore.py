@@ -11,6 +11,8 @@ SID register values.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
+from itertools import groupby
 from dataclasses import dataclass
 import hashlib
 import math
@@ -693,6 +695,39 @@ def emit_event_lines(events: list[str], indent: str, per_line: int = 12) -> list
             for index in range(0, len(events), per_line)]
 
 
+def pattern_notation(voices: dict[int, list[str]]) -> tuple[dict[str, tuple[str, ...]], dict[int, list[str]]]:
+    """Share exact 4/4 bars across a tune. Each grid event is one eighth note."""
+    bars = {voice: [tuple(events[i:i + 8]) for i in range(0, len(events), 8)]
+            for voice, events in voices.items()}
+    # Count runs, since adjacent copies only need an ordinary repeat.
+    counts = Counter(bar for sequence in bars.values() for bar, _ in groupby(sequence))
+    names: dict[tuple[str, ...], str] = {}
+    for bar, count in counts.items():
+        if count < 2 or len(bar) < 8 or len(set(bar)) == 1:
+            continue
+        name = f"bar{len(names) + 1}"
+        size = len(" ".join(bar))
+        if (size - len("@" + name)) * count > len(f"PATTERN {name} {{  }}") + size:
+            names[bar] = name
+
+    result: dict[int, list[str]] = {}
+    for voice, sequence in bars.items():
+        tokens = []
+        for bar, group in groupby(sequence):
+            copies = sum(1 for _ in group)
+            if len(set(bar)) == 1 and len(bar) * copies > 3:
+                tokens.append(f"({bar[0]})x{len(bar) * copies}")
+            elif copies > 1:
+                body = "@" + names[bar] if bar in names else " ".join(bar)
+                tokens.append(f"({body})x{copies}")
+            elif bar in names:
+                tokens.append("@" + names[bar])
+            else:
+                tokens.extend(bar)
+        result[voice] = tokens
+    return {name: bar for bar, name in names.items()}, result
+
+
 def adsr_text(adsr: tuple[int, int, int, int] | None) -> str:
     a, d, s, r = adsr or (0, 0, 0, 0)
     return f"{a},{d},{s},{r}"
@@ -970,6 +1005,14 @@ def convert_sid(args: argparse.Namespace) -> None:
     def emit_tune_body(tune: int, indent: str) -> list[str]:
         out: list[str] = []
         length_frames = duration_frames(lengths[tune - 1], system)
+        notation = {voice: notation_for_voice(low_rows[tune], voice, length_frames)
+                    for voice in range(1, VOICE_COUNT + 1) if not voice_is_effect(tune, voice)}
+        if not args.no_patterns:
+            patterns, notation = pattern_notation(notation)
+            for name, bar in patterns.items():
+                out.append(f"{indent}PATTERN {name} {{ {' '.join(bar)} }}")
+            if patterns:
+                out.append("")
         filter_assigned = False
         has_effect_voice = any(voice_is_effect(tune, voice) for voice in range(1, VOICE_COUNT + 1))
         if not has_effect_voice and filter_has_data(full_rows[tune], length_frames):
@@ -992,7 +1035,7 @@ def convert_sid(args: argparse.Namespace) -> None:
                 filter_assigned = True
             else:
                 out.append(f"{indent}VOICE {voice} t{tune}_v{voice}:")
-                out.extend(emit_event_lines(notation_for_voice(low_rows[tune], voice, length_frames), indent + "  "))
+                out.extend(emit_event_lines(notation[voice], indent + "  "))
             out.append("")
         while out and out[-1] == "":
             out.pop()
@@ -1048,6 +1091,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comma/space separated subtunes or ranges to force as EFFECT-only, for example '6,9-12'")
     parser.add_argument("--all-effects", action="store_true",
         help="Emit all voices in all subtunes as EFFECT timelines")
+    parser.add_argument("--no-patterns", action="store_true",
+        help="Write flat voice notation without named patterns or repeats")
     parser.add_argument("--compact-notation", action="store_true",
         help="Keep melodic voices as static-INSTR notation where possible, even if this drops frame-level "
              "instrument automation")

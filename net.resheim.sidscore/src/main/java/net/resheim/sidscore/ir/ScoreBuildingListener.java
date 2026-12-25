@@ -87,6 +87,12 @@ public final class ScoreBuildingListener extends SIDScoreParserBaseListener {
 
 	private SongBuildState currentSong = null;
 	private VoiceBuildState currentVoice = null;
+	private VoicePatterns patterns;
+
+	@Override
+	public void enterFile(SIDScoreParser.FileContext ctx) {
+		patterns = VoicePatterns.bind(ctx);
+	}
 
 	public ScoreBuildingListener() {
 		this(null, new ImportContext(), false);
@@ -276,7 +282,7 @@ public final class ScoreBuildingListener extends SIDScoreParserBaseListener {
 
 	@Override
 	public void exitTempoStmt(SIDScoreParser.TempoStmtContext ctx) {
-		if (importMode)
+		if (importMode || (currentVoice == null && ctx.getParent() instanceof SIDScoreParser.VoiceItemContext))
 			return;
 		int value = Integer.parseInt(ctx.INT().getText());
 		if (value < 1 || value > 300) {
@@ -723,7 +729,7 @@ public final class ScoreBuildingListener extends SIDScoreParserBaseListener {
 
 	@Override
 	public void exitSwingStmt(SIDScoreParser.SwingStmtContext ctx) {
-		if (importMode)
+		if (importMode || (currentVoice == null && ctx.getParent() instanceof SIDScoreParser.VoiceItemContext))
 			return;
 		SIDScoreIR.SwingSetting s = parseSwingSetting(ctx);
 		if (currentVoice != null) {
@@ -982,6 +988,11 @@ public final class ScoreBuildingListener extends SIDScoreParserBaseListener {
 		if (currentVoice == null)
 			return;
 
+		if (ctx.AT() != null) {
+			for (var item : patterns.body(ctx))
+				ParseTreeWalker.DEFAULT.walk(this, item);
+			return;
+		}
 		if (ctx.instrumentChange() != null) {
 			currentVoice.emit(new SIDScoreIR.SetInstrumentIR(ctx.instrumentChange().ID().getText()));
 			return;
