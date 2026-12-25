@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 
 import net.resheim.sidscore.export.driver.DriverAddresses;
 import net.resheim.sidscore.ir.FrameEventCompiler;
@@ -78,6 +79,9 @@ public final class SIDScoreExporter {
 			return Math.max(0, rawVoiceEventBytes - voiceEventBytes);
 		}
 	}
+
+	public record TuneSize(int packedBytes, int unpackedBytes, int baseTune) {}
+	public record SelectorStats(int copyAddress, int selectorAddress, List<TuneSize> tunes) {}
 
 	private static final record SelectorPayload(byte[] packedBytes, int unpackedBytes, int base) {
 	}
@@ -521,6 +525,7 @@ public final class SIDScoreExporter {
 			sb.append("  .byte 0\n\n");
 		}
 
+		if (!module) sb.append("sidscore_state_end:\n");
 		if (!module && !standalone) sb.append("*=$" + hex4(play) + " \"PLAYER\"\n");
 		sb.append(standalone ? "play_frame:\n" : "play:\n");
 		sb.append("  lda TMP_PTR\n");
@@ -583,11 +588,12 @@ public final class SIDScoreExporter {
 			appendApplyNote(sb, "v" + v, v);
 		}
 
+		if (!module) sb.append("sidscore_music_end:\n");
 		if (installIrq) {
 			appendPrgVisuals(sb, score, init, play);
 		}
 
-		if (!module) sb.append("*=* \"DATA\"\n");
+		if (!module) sb.append("*=* \"DATA\"\nsidscore_score_start:\n");
 		if (encoding.dictionary() != null) encoding.dictionary().appendData(sb);
 		else for (int v = 1; v <= 3; v++) appendVoiceData(sb, v, encoding);
 		appendPwTables(sb, score);
@@ -597,6 +603,15 @@ public final class SIDScoreExporter {
 		appendVibratoTables(sb, vibratoTables.tables());
 		appendFilterTables(sb, score);
 		appendNoteFreqTable(sb, score);
+		if (!module) {
+			// Measure emitted code and state, including the standalone play trampoline.
+			// Skip the IRQ wrapper, screen, fixed-address gaps and BASIC launcher.
+			String initEnd = installIrq ? "install_irq" : "v1_ptr";
+			String playStart = standalone ? "play_frame" : "play";
+			sb.append(".print \"SIDScore core bytes \" + ((" + initEnd + " - init) + "
+					+ "(sidscore_state_end - v1_ptr) + (sidscore_music_end - " + playStart + ") + "
+					+ (standalone ? "(init - play)" : "0") + " + (* - sidscore_score_start))\n");
+		}
 
 		return sb.toString();
 	}
@@ -747,7 +762,13 @@ public final class SIDScoreExporter {
 		sb.append("  lda SID_RESFILT\n  and #$f8\n  ora filter_routes\n  sta SID_RESFILT\n");
 	}
 
+	public record ScoreParts(ProgramStats totals, List<Integer> voiceBytes, int dictionaryBytes) {}
+
 	public ProgramStats estimateProgramStats(SIDScoreIR.TimedScore score) {
+		return scoreParts(score).totals();
+	}
+
+	public ScoreParts scoreParts(SIDScoreIR.TimedScore score) {
 		var encoding = encoding(score);
 		int rawVoiceEventBytes = encoding.voices().stream().mapToInt(data -> data.rawBytes().size()).sum();
 
@@ -778,7 +799,16 @@ public final class SIDScoreExporter {
 			}
 		}
 
-		return new ProgramStats(encoding.bytes() - encoding.saved(), rawVoiceEventBytes, tableBytes, NOTE_FREQ_TABLE_BYTES);
+		var totals = new ProgramStats(encoding.bytes() - encoding.saved(), rawVoiceEventBytes, tableBytes, NOTE_FREQ_TABLE_BYTES);
+		List<Integer> parts = new ArrayList<>();
+		for (int i = 0; i < encoding.voices().size(); i++) {
+			var voice = encoding.voices().get(i);
+			var stream = encoding.compact() ? voice.compactBytes() : voice.rawBytes();
+			parts.add(encoding.dictionary() == null ? stream.size() - encoding.voice(i + 1).saved()
+					: encoding.dictionary().streams().get(i).size());
+		}
+		int shared = totals.voiceEventBytes() - parts.stream().mapToInt(Integer::intValue).sum();
+		return new ScoreParts(totals, List.copyOf(parts), shared);
 	}
 
 	private final boolean compress;
@@ -908,6 +938,11 @@ public final class SIDScoreExporter {
 	}
 
 	public void assemble(Path asm, Path outPrg) throws IOException, InterruptedException {
+		assembleWithCoreSize(asm, outPrg);
+	}
+
+	/** Player plus score bytes, when the backend emits SIDScore layout information. */
+	public OptionalInt assembleWithCoreSize(Path asm, Path outPrg) throws IOException, InterruptedException {
 		Path kickAssJar = resolveKickAssJar();
 		if (kickAssJar == null) {
 			throw new IOException("KickAssembler jar not found. Set -D" + KICKASS_JAR_PROPERTY
@@ -930,6 +965,10 @@ public final class SIDScoreExporter {
 		if (code != 0) {
 			throw new IOException("KickAssembler failed (exit " + code + "):\n" + new String(out, StandardCharsets.UTF_8));
 		}
+		String prefix = "SIDScore core bytes ";
+		return new String(out, StandardCharsets.UTF_8).lines().map(String::trim)
+				.filter(line -> line.startsWith(prefix)).map(line -> line.substring(prefix.length()))
+				.filter(value -> value.matches("[0-9]{1,5}")).mapToInt(Integer::parseInt).findFirst();
 	}
 
 	private Path resolveKickAssJar() {
@@ -1119,18 +1158,24 @@ public final class SIDScoreExporter {
 			Path outAsm,
 			Path outPrg,
 			DriverAddresses addresses) throws IOException, InterruptedException {
+		writePrgBundleWithStats(tunePrgs, tunes, outAsm, outPrg, addresses);
+	}
+
+	public SelectorStats writePrgBundleWithStats(List<Path> tunePrgs, List<SIDScoreIR.TimedScore> tunes,
+			Path outAsm, Path outPrg, DriverAddresses addresses) throws IOException, InterruptedException {
 		if (outPrg == null) {
 			throw new IOException("PRG bundle requires an output PRG path");
 		}
 		Path asmPath = outAsm != null ? outAsm : Files.createTempFile("sidscore-prg-selector-", ".asm");
 		try {
-			writePrgBundleAsm(tunePrgs, tunes, asmPath, addresses);
+			var stats = writeSelector(tunePrgs, tunes, asmPath, addresses);
 			assemble(asmPath, outPrg);
 			int bundleEnd = prgEndExclusive(outPrg);
 			if (bundleEnd > 0xA000) {
 				throw new IOException("PRG selector image ends at $" + hex4(bundleEnd - 1)
 						+ " (>= $A000). Reduce tune size/count or use --single-tune.");
 			}
+			return stats;
 		} finally {
 			if (outAsm == null) {
 				deleteIfExists(asmPath);
@@ -1142,6 +1187,11 @@ public final class SIDScoreExporter {
 			List<SIDScoreIR.TimedScore> tunes,
 			Path outAsm,
 			DriverAddresses addresses) throws IOException {
+		writeSelector(tunePrgs, tunes, outAsm, addresses);
+	}
+
+	private SelectorStats writeSelector(List<Path> tunePrgs, List<SIDScoreIR.TimedScore> tunes,
+			Path outAsm, DriverAddresses addresses) throws IOException {
 		if (tunePrgs == null || tunePrgs.isEmpty()) {
 			throw new IOException("PRG selector requires at least one PRG input");
 		}
@@ -1181,6 +1231,8 @@ public final class SIDScoreExporter {
 
 		String asm = buildPrgSelectorAsm(payloads, tunes, effective, selectorAddress, copyAddress);
 		Files.writeString(outAsm, asm, StandardCharsets.US_ASCII);
+		return new SelectorStats(copyAddress, selectorAddress, payloads.stream()
+				.map(p -> new TuneSize(p.packedBytes().length, p.unpackedBytes(), p.base() + 1)).toList());
 	}
 
 	private void appendEventField(StringBuilder sb, EventDictionary dictionary, int column) {

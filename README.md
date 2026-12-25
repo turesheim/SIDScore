@@ -416,8 +416,22 @@ The exact preference page names vary between Eclipse/TM4E versions, but if highl
 - Output behavior (`SID`): builds skip IRQ installation and rely on player callbacks (`init`/`play`) for PSID compatibility.
 - Compatibility target: PSID metadata is emitted for common players (for example VSID/VICE).
 - Compatibility target: SID model metadata (6581/8580) is carried through export settings.
-- Introspection: CLI export reports compiled backend id and size stats (program size, estimated driver/score split, and SID size) to make regressions easier to spot.
 
+#### Reading CLI size reports
+
+The score summary lists encoded bytes per voice, the shared event dictionary
+and instrument tables. For assembled PRG and SID images, the runtime player
+includes initialization, playback code, instrument routines, player state and
+the note-frequency table. Add the score and the reported launcher, IRQ,
+display and padding bytes to get the loaded image size. File headers are
+excluded. Address ranges include both endpoints.
+
+For a multi-tune PRG the report lists each packed payload and its unpacked
+size. The runtime total counts one slot for the largest tune plus the
+relocated selector and packed data rounded up to whole pages. The load and
+runtime ranges overlap. Do not add them together. These figures cover image
+storage only. They exclude screen RAM, zero-page scratch, stack usage and
+unused gaps between ranges.
 
 ## Validation and parser generation
 
