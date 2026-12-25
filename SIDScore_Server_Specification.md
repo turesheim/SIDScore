@@ -1,6 +1,6 @@
 # SIDScore Player Server Specification
 
-Version: **0.8.0 (draft)**
+Version: **0.9.0 (draft)**
 
 ## 1. Purpose
 
@@ -287,8 +287,10 @@ the server process can write.
 ASM and PRG exports use the SIDScore reference driver in standalone PRG mode.
 PRG export may create temporary intermediate ASM internally, but the protocol
 result reports the requested PRG output path. SID export emits a PSID file using
-the SIDScore reference driver in PSID callback mode. WAV export renders offline
-and does not open realtime audio playback.
+the SIDScore reference driver in PSID callback mode. ASM, PRG and SID exports
+preserve the selected tune's loop. WAV export renders offline and uses the
+declared pass count for finite loops or one pass for endless loops. Protocol
+version 1 has no pass-count override.
 
 `tuneNumber` has the same meaning and validation rules as for `PLAY_SOURCE`.
 Live MIDI settings and live instrument overrides do not change export
@@ -581,6 +583,9 @@ bit 4 source range is approximate
 
 For repeats, tuplets, and expanded structures, several timeline events MAY point to the same source range. Each still gets its own `eventId`.
 
+A tune-level `LOOP` reuses the existing score map and event IDs on each pass.
+Clients can keep the same map when the player jumps back to the loop start.
+
 For imported files, `sourceId` references that imported source URI/path.
 
 ## 14. Highlight State
@@ -776,7 +781,13 @@ resolved score system:
 - PAL: 50.124542 frames/second
 - NTSC: 60.098814 frames/second
 
-`blockIndex` increments for each emitted telemetry block.
+During a tune loop, `frameIndex` follows the position in the score and can
+move backwards at a loop boundary. The first telemetry block after the jump
+may already be several frames into the next pass. Playback stays in the
+playing state across the jump.
+
+`blockIndex` continues to increase across loop boundaries. Use it to order
+audio blocks and use `frameIndex` to locate the current score event.
 
 `timestampNanos` in the frame header is sender-local monotonic time and is only for latency estimation. It is not a wall-clock timestamp.
 
