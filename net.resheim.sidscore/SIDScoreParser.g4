@@ -2,6 +2,14 @@ parser grammar SIDScoreParser;
 
 options { tokenVocab=SIDScoreLexer; }
 
+@members {
+  // Keep PATTERN usable as an existing instrument name outside a declaration.
+  private boolean patternAhead() {
+    return _input.LA(1) == ID && "PATTERN".equals(_input.LT(1).getText())
+        && _input.LA(2) == ID && _input.LA(3) == LBRACE;
+  }
+}
+
 // --------------------
 // Entry point
 // --------------------
@@ -26,6 +34,7 @@ stmt
   | effectStmt
   | instrStmt
   | swingStmt
+  | patternDecl
   | voiceBlock
   ;
 
@@ -75,6 +84,7 @@ songStmt
   | systemStmt
   | swingStmt
   | effectStmt
+  | patternDecl
   | voiceBlock
   ;
 
@@ -302,6 +312,10 @@ noteSpec
 // --------------------
 // Voices
 // --------------------
+patternDecl
+  : {patternAhead()}? ID name=ID LBRACE voiceItem+ RBRACE
+  ;
+
 voiceBlock
   : VOICE INT ID COLON voiceItem*
   ;
@@ -314,7 +328,8 @@ voiceItem
   | LT
   | swingStmt
   | tempoStmt
-  | instrumentChange
+  | {!patternAhead()}? instrumentChange
+  | AT ID
   | noteOrRestOrHit
   | AMP
   | legatoScope

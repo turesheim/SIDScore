@@ -112,6 +112,19 @@ Switching to a different instrument retriggers the next sounding note; ties cann
 cross a switch. Playback and exports support this syntax. See
 [`examples/instrument-switch.sidscore`](examples/instrument-switch.sidscore).
 
+Reuse a phrase by declaring a tune-local pattern and calling it with `@`:
+
+```sidscore
+PATTERN echo { C8 R8 }
+PATTERN answer { @echo D4 }
+VOICE 1 lead: O4 (@answer)x2 O5 @echo
+```
+
+Patterns may call other patterns and use the calling voice's settings.
+Changes inside a pattern carry over. Each tune has its own names. Forward
+references work, and cycles are errors. See the
+[pattern rules](SIDScore_Language_Specification.md#named-patterns).
+
 Change tempo inline at a musical position: `VOICE 1 lead: C4 D4 TEMPO 90 E4 F4`.
 The change applies to all voices in that tune, including held notes. Each tune has
 its own changes. Use `C4 TEMPO 60 & C4` to change tempo partway through a held note.
@@ -292,6 +305,12 @@ python3 tools/sid2sidscore.py examples/games/Great_Giana_Sisters.sid \
 The converter looks for a matching SID in `~/Music/C64music` by default and reads lengths/comments from its HVSC metadata. Without matching metadata or explicit `--lengths`, it falls back to 60 seconds per subtune (`--seconds` changes the fallback). That can change tune lengths and whether short subtunes become effects. If HVSC is unavailable, supply the original per-tune lengths with `--lengths`; it does not automatically reuse lengths or comments from an existing `.sidscore` file. Inspect the conversion header and validate the output before replacing the checked-in example.
 
 By default the converter keeps simple melodic voices as notation, but emits voices with frame-level SID register automation as `EFFECT` timelines. This preserves automation such as pulse-width/gate hi-hats for SRAP/WAV playback and, within its limits, embedded module export. Use `--compact-notation` only when a smaller, less register-accurate transcription is preferred.
+
+The converter groups exact eight-event bars on its 4/4 notation grid.
+It emits ordinary repeats for adjacent copies and uses tune-local named
+patterns for reused bars when this shortens the notation. Register-level
+effects are unchanged. Use `--no-patterns` to emit flat notation for older
+readers. Pattern expansion does not compress the C64 runtime data.
 
 When a melodic trace contains stable fine pitch oscillation around a note, the converter may emit
 `VIBRATO=delay,rate,amp,inc` on the generated `INSTR`. Less regular pitch movement stays in notation or

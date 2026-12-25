@@ -134,6 +134,45 @@ public class InstrumentSwitchTest {
 				.events().get(1).instrument().orElseThrow().name());
 	}
 
+	@Test
+	public void patternsExpandWithCallerStateAndCarryChangesForward() {
+		var named = resolve("""
+				VOICE 1 lead: O3 L4 @part A
+				VOICE 2 bass: O5 L8 @part B
+				PATTERN part { @pair > L16 lead (leg) (@pair)x2 (end) }
+				PATTERN pair { C bass D }
+				""");
+		var inline = resolve("""
+				VOICE 1 lead: O3 L4 C bass D > L16 lead (leg) (C bass D)x2 (end) A
+				VOICE 2 bass: O5 L8 C bass D > L16 lead (leg) (C bass D)x2 (end) B
+				""");
+		assertEquals(inline, named);
+	}
+
+	@Test
+	public void declarationsAreSilentAndCallsUseOrdinaryVoiceRules() {
+		assertEquals(resolve("VOICE 1 lead: C"),
+				resolve("PATTERN unused { TEMPO 80 SWING 60 D } VOICE 1 lead: C"));
+		assertEquals(resolve("VOICE 1 lead: C & C T{ E F G } TEMPO 90 drum X R"),
+				resolve("PATTERN trip { E F G } PATTERN tail { & C T{ @trip } TEMPO 90 drum X R } VOICE 1 lead: C @tail"));
+		assertThrows(ScoreBuildingListener.ValidationException.class,
+				() -> resolve("PATTERN state { L4 C D E } VOICE 1 lead: T{ @state }"));
+		assertEquals(1, resolve("INSTR PATTERN WAVE=TRI ADSR=0,0,15,0 VOICE 1 lead: PATTERN C")
+				.voices().get(1).events().size());
+	}
+
+	@Test
+	public void rejectsInvalidPatternGraphsWithSourceLocations() {
+		for (String body : List.of("PATTERN riff { C } PATTERN riff { D }", "VOICE 1 lead: @missing",
+				"PATTERN riff { @riff }", "PATTERN one { (@two)x2 } PATTERN two { @one }",
+				"PATTERN local { C } TUNE 2 { VOICE 1 lead: @local }",
+				"PATTERN huge { (C)x1000001 } VOICE 1 lead: @huge")) {
+			var error = assertThrows(ScoreBuildingListener.ValidationException.class, () -> parse(body));
+			assertEquals(5, error.line);
+			assertTrue(error.col > 0);
+		}
+	}
+
 	private static SIDScoreIR.TimedScore resolve(String body) {
 		return new SIDScoreIR.Resolver().resolve(parse(body)).timedScore();
 	}

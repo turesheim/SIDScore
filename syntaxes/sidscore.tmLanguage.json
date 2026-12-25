@@ -7,6 +7,21 @@
   ],
   "patterns": [
     {
+      "match": "\\b(PATTERN)\\s+([A-Za-z_]\\w*)\\s*(?=\\{)",
+      "captures": {
+        "1": {
+          "name": "storage.type.pattern.sidscore"
+        },
+        "2": {
+          "name": "entity.name.function.pattern.sidscore"
+        }
+      }
+    },
+    {
+      "match": "@(?!HOLD\\b)[A-Za-z_]\\w*",
+      "name": "variable.other.pattern.sidscore"
+    },
+    {
       "include": "#comments"
     },
     {

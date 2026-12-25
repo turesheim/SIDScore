@@ -17,6 +17,7 @@ import java.util.Map;
 import org.antlr.v4.runtime.Token;
 
 import net.resheim.sidscore.ir.SIDScoreIR;
+import net.resheim.sidscore.ir.VoicePatterns;
 import net.resheim.sidscore.parser.SIDScoreParser;
 
 public final class ScoreMapExporter {
@@ -61,6 +62,7 @@ public final class ScoreMapExporter {
 		List<EventEntry> events = new ArrayList<>();
 		Map<Integer, List<EventEntry>> byVoice = new LinkedHashMap<>();
 		int[] nextEventId = { 1 };
+		var patterns = VoicePatterns.bind(tree);
 
 		for (SIDScoreParser.VoiceBlockContext voiceCtx : voiceBlocksForTune(tree, tuneNumber)) {
 			int voiceIndex = Integer.parseInt(voiceCtx.INT().getText());
@@ -71,7 +73,7 @@ public final class ScoreMapExporter {
 			if (timedVoice == null) {
 				continue;
 			}
-			List<TokenSpan> spans = collectEventSpans(voiceCtx.voiceItem());
+			List<TokenSpan> spans = collectEventSpans(voiceCtx.voiceItem(), patterns);
 			List<EventEntry> voiceEvents = buildVoiceEvents(nextEventId, timed, timedVoice, spans);
 			events.addAll(voiceEvents);
 			byVoice.put(voiceIndex, voiceEvents);
@@ -199,16 +201,20 @@ public final class ScoreMapExporter {
 		};
 	}
 
-	private static List<TokenSpan> collectEventSpans(List<SIDScoreParser.VoiceItemContext> items) {
+	private static List<TokenSpan> collectEventSpans(List<SIDScoreParser.VoiceItemContext> items, VoicePatterns patterns) {
 		TieState tie = new TieState();
 		List<TokenSpan> out = new ArrayList<>();
-		appendEventSpans(items, out, tie, false);
+		appendEventSpans(items, out, tie, false, patterns);
 		return out;
 	}
 
 	private static void appendEventSpans(List<SIDScoreParser.VoiceItemContext> items, List<TokenSpan> out,
-			TieState tie, boolean allowTieCarry) {
+			TieState tie, boolean allowTieCarry, VoicePatterns patterns) {
 		for (SIDScoreParser.VoiceItemContext item : items) {
+			if (item.AT() != null) {
+				appendEventSpans(patterns.body(item), out, tie, allowTieCarry, patterns);
+				continue;
+			}
 			if (item.AMP() != null) {
 				tie.skipNextNote = true;
 				continue;
@@ -235,18 +241,18 @@ public final class ScoreMapExporter {
 				continue;
 			}
 			if (item.legatoScope() != null) {
-				appendEventSpans(item.legatoScope().voiceItem(), out, tie, true);
+				appendEventSpans(item.legatoScope().voiceItem(), out, tie, true, patterns);
 				continue;
 			}
 			if (item.tuplet() != null) {
-				appendEventSpans(item.tuplet().voiceItem(), out, tie, true);
+				appendEventSpans(item.tuplet().voiceItem(), out, tie, true, patterns);
 				continue;
 			}
 			if (item.repeat() != null) {
 				int times = parseRepeatTimes(item.repeat().REPEAT_END().getText());
 				for (int i = 0; i < times; i++) {
 					TieState innerTie = new TieState();
-					appendEventSpans(item.repeat().voiceItem(), out, innerTie, true);
+					appendEventSpans(item.repeat().voiceItem(), out, innerTie, true, patterns);
 				}
 				if (!allowTieCarry) {
 					tie.skipNextNote = false;

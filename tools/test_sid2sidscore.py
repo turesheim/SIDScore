@@ -79,5 +79,24 @@ class Sid2SidScoreVibratoTest(unittest.TestCase):
         self.assertIn("VIBRATO=3,12,40,0", line)
 
 
+class PatternNotationTest(unittest.TestCase):
+    def test_shares_exact_bars_within_a_tune_and_keeps_the_tail(self):
+        bar = ["O4 C8", "R8"] * 4
+        voices = {1: bar * 2 + ["O5 C8"], 2: bar}
+        patterns, parts = sid2.pattern_notation(voices)
+        self.assertEqual({"bar1": tuple(bar)}, patterns)
+        self.assertEqual({1: ["(@bar1)x2", "O5 C8"], 2: ["@bar1"]}, parts)
+        self.assertEqual((patterns, parts), sid2.pattern_notation(voices))
+        self.assertEqual(({}, {1: bar}), sid2.pattern_notation({1: bar}))
+
+    def test_adjacent_bars_and_silence_only_need_repeats(self):
+        bar = ["O3 D8", "R8"] * 4
+        patterns, parts = sid2.pattern_notation({1: bar * 3, 2: ["R8"] * 17, 3: []})
+        self.assertFalse(patterns)
+        self.assertEqual(["(" + " ".join(bar) + ")x3"], parts[1])
+        self.assertEqual(["(R8)x16", "R8"], parts[2])
+        self.assertEqual([], parts[3])
+
+
 if __name__ == "__main__":
     unittest.main()
