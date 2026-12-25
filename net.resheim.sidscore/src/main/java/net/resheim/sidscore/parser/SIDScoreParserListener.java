@@ -527,4 +527,14 @@ public interface SIDScoreParserListener extends ParseTreeListener {
 	 * @param ctx the parse tree
 	 */
 	void exitRepeat(SIDScoreParser.RepeatContext ctx);
+	/**
+	 * Enter a parse tree produced by {@link SIDScoreParser#loopStmt}.
+	 * @param ctx the parse tree
+	 */
+	void enterLoopStmt(SIDScoreParser.LoopStmtContext ctx);
+	/**
+	 * Exit a parse tree produced by {@link SIDScoreParser#loopStmt}.
+	 * @param ctx the parse tree
+	 */
+	void exitLoopStmt(SIDScoreParser.LoopStmtContext ctx);
 }

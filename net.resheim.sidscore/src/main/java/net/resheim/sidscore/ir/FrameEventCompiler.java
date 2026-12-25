@@ -37,6 +37,66 @@ public final class FrameEventCompiler {
 	private FrameEventCompiler() {
 	}
 
+	static SIDScoreIR.FrameLoop resolveLoop(SIDScoreIR.TimedScore score, SIDScoreIR.LoopIR loop,
+			SIDScoreIR.TimeSigIR meter) {
+		int ticks = score.voices().values().stream().mapToInt(voice ->
+				voice.events().stream().mapToInt(SIDScoreIR.TimedEvent::durationTicks).sum()).max().orElse(0);
+		long bar = (long) meter.numerator() * score.ticksPerWhole();
+		if (ticks <= 0 || meter.denominator() <= 0 || bar <= 0 || bar % meter.denominator() != 0)
+			throw new IllegalArgumentException("LOOP requires music and a valid meter");
+		long barTicks = bar / meter.denominator();
+		if (loop.firstBar() - 1 > ticks / barTicks || loop.lastBar() > ticks / barTicks)
+			throw new IllegalArgumentException("LOOP outside music");
+		int start = (int) ((loop.firstBar() - 1) * barTicks);
+		int end = loop.lastBar() == 0 ? ticks : (int) (loop.lastBar() * barTicks);
+		double rate = score.system() == SIDScoreIR.VideoSystem.PAL ? RASTER_RATE_PAL : RASTER_RATE_NTSC;
+		int first = Math.toIntExact(Math.round(score.durationSeconds(0, start) * rate));
+		int limit = Math.toIntExact(Math.round(score.durationSeconds(0, end) * rate));
+		if (start >= end) throw new IllegalArgumentException("LOOP starts after the last note");
+		if (end == ticks) {
+			// GATEMIN and minimum frame durations can push the final note past its nominal time.
+			for (var voice : score.voices().values()) {
+				var events = compileVoice(voice, score);
+				int length = events.stream().filter(event -> event.instrument() != null)
+						.mapToInt(FrameEvent::frames).sum();
+				limit = Math.max(limit, length);
+			}
+		}
+		return new SIDScoreIR.FrameLoop(first, limit, loop.passes());
+	}
+
+	/** Split sustained events at shared boundaries and pad shorter voices with silence. */
+	private static List<FrameEvent> splitLoop(List<FrameEvent> events, SIDScoreIR.FrameLoop loop) {
+		List<FrameEvent> result = new ArrayList<>();
+		int frame = 0;
+		for (FrameEvent event : events) {
+			if (event.frames() == 0) break;
+			int end = frame + event.frames();
+			while (frame < end) {
+				int next = end;
+				if (frame < loop.start()) next = Math.min(next, loop.start());
+				else if (frame < loop.end()) next = Math.min(next, loop.end());
+				result.add(new FrameEvent(next - frame, event.freq(), event.ctrl(), event.baseNote(), event.instrument()));
+				frame = next;
+			}
+		}
+		while (frame < loop.end()) {
+			int boundary = frame < loop.start() ? loop.start() : loop.end();
+			int length = Math.min(65535, boundary - frame);
+			result.add(new FrameEvent(length, 0, 0, 0));
+			frame += length;
+		}
+		result.add(new FrameEvent(0, 0, 0, 0));
+		return result;
+	}
+
+	public static int eventIndex(List<FrameEvent> events, int frame) {
+		int index = 0;
+		while (frame > 0 && index < events.size()) frame -= events.get(index++).frames();
+		if (frame != 0) throw new IllegalArgumentException("Missing LOOP boundary");
+		return index;
+	}
+
 	public static List<FrameEvent> compileVoice(SIDScoreIR.TimedVoice voice, SIDScoreIR.TimedScore score) {
 		List<FrameEvent> out = new ArrayList<>();
 		if (voice == null || voice.instrument() == null) {
@@ -106,7 +166,7 @@ public final class FrameEventCompiler {
 			out.add(new FrameEvent(RETRIG_GAP_FRAMES, 0, 0, 0));
 		}
 		out.add(new FrameEvent(0, 0, 0, 0));
-		return out;
+		return score.loop().map(loop -> splitLoop(out, loop)).orElse(out);
 	}
 
 	public static List<Integer> toBytes(List<FrameEvent> events) {

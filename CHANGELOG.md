@@ -4,6 +4,9 @@
 
 ### Added
 
+- Loop a tune or a range of bars in realtime playback and C64 exports. Use `--loops` to set the WAV pass count.
+- Export an individual tune from a multi-tune score with `--single-tune`.
+- Ricochet title, start, game-over and high-score music, plus nine callable effects.
 - Switch instruments within a voice using `INSTR=<name>` in playback and exports.
 
 ### Changed

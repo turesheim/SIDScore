@@ -772,7 +772,7 @@ public final class SIDScorePlayerServer {
 				java.util.Collections.unmodifiableMap(effects),
 				song.voices(),
 				Map.of(),
-				Map.of());
+				Map.of(), song.loop());
 	}
 
 	private static Path sourcePathFromHint(String sourcePathRaw) {
@@ -1393,7 +1393,7 @@ public final class SIDScorePlayerServer {
 		}
 		return new SIDScoreIR.TimedScore(score.title(), score.author(), score.released(),
 				score.tempoBpm(), score.ticksPerWhole(), score.defaultSwing(), score.system(),
-				score.tables(), score.effects(), voices, score.subtunes(), score.tempoChanges());
+				score.tables(), score.effects(), voices, score.subtunes(), score.tempoChanges(), score.loop());
 	}
 
 	private ServerMidiSource openSharedMidiSourceIfEnabled() throws MidiUnavailableException {

@@ -171,12 +171,19 @@ public final class SIDScoreExporter {
 		sb.append("  sta SID_RESFILT\n");
 		sb.append("  sta filter_routes\n");
 
+		if (score.loop().isPresent() && score.loop().get().passes() > 0) {
+			sb.append("  lda #" + score.loop().get().passes() + "\n");
+			for (int voice : score.voices().keySet())
+				sb.append("  sta v" + voice + "_passes\n");
+		}
 		int filterRouteMask = 0;
 		for (int v = 1; v <= 3; v++) {
 			SIDScoreIR.TimedVoice tv = score.voices().get(v);
 			SIDScoreIR.InstrumentIR instr = tv != null ? tv.instrument() : null;
 			if (instrumentProfiles(tv).size() > 1) {
 				sb.append("  jsr v" + v + "_instrument_0.init\n");
+			} else if (tv != null && score.loop().isPresent()) {
+				sb.append("  jsr v" + v + "_loop_init\n");
 			} else {
 				appendInstrumentInit(sb, instr, v, compactVoiceData);
 			}
@@ -498,6 +505,10 @@ public final class SIDScoreExporter {
 		sb.append("  sta tmp_ptr_save\n");
 		sb.append("  lda TMP_PTR+1\n");
 		sb.append("  sta tmp_ptr_save+1\n");
+		if (score.loop().isPresent()) {
+			for (int voice : score.voices().keySet())
+				sb.append("  jsr v" + voice + "_check_loop\n");
+		}
 		sb.append("  jsr v1_update\n");
 		sb.append("  jsr v1_gateseq_update\n");
 		sb.append("  jsr v1_waveseq_update\n");
@@ -525,6 +536,10 @@ public final class SIDScoreExporter {
 		sb.append("  sta TMP_PTR+1\n");
 		sb.append("  rts\n\n");
 
+		if (score.loop().isPresent()) {
+			for (var voice : score.voices().values())
+				appendLoop(sb, score, voice, compactVoiceData);
+		}
 		if (compactVoiceData) {
 			int noiseFreq = freqRegFromHz(NOISE_HZ, score.system());
 			appendCompactVoiceUpdate(sb, "v1", 1, noiseFreq);
@@ -1587,6 +1602,57 @@ public final class SIDScoreExporter {
 		sb.append("  jsr " + label + "_pitchseq_reset\n");
 		sb.append("  jsr " + label + "_vibseq_reset\n");
 		sb.append("  rts\n\n");
+	}
+
+	/** Test the stream pointer only after the current event has finished. The effects
+	 * scheduler and the other voices keep running while this voice rewinds. */
+	private void appendLoop(StringBuilder sb, SIDScoreIR.TimedScore score, SIDScoreIR.TimedVoice voice,
+			boolean compact) {
+		var loop = score.loop().orElseThrow();
+		var events = FrameEventCompiler.compileVoice(voice, score);
+		int first = FrameEventCompiler.eventIndex(events, loop.start());
+		int limit = FrameEventCompiler.eventIndex(events, loop.end());
+		String v = "v" + voice.index();
+		String start = v + "_data + " + streamOffset(events, first, voice.instrument(), compact);
+		String end = v + "_data + " + streamOffset(events, limit, voice.instrument(), compact);
+		String done = v + "_loop_done";
+		var profiles = instrumentProfiles(voice);
+		String init = v + "_loop_init";
+		if (profiles.size() > 1) {
+			var instrument = events.get(first).instrument();
+			int index = instrument == null ? 0 : profiles.indexOf(instrument);
+			init = v + "_instrument_" + index + ".init";
+		} else {
+			sb.append(init + ":\n");
+			appendInstrumentInit(sb, voice.instrument(), voice.index(), compact);
+			sb.append("  rts\n");
+		}
+		if (loop.passes() > 0) sb.append(v + "_passes: .byte 0\n");
+		sb.append(v + "_check_loop:\n");
+		sb.append("  lda " + v + "_cnt\n  ora " + v + "_cnt+1\n  bne " + done + "\n");
+		sb.append("  lda " + v + "_ptr\n  cmp #<(" + end + ")\n  bne " + done + "\n");
+		sb.append("  lda " + v + "_ptr+1\n  cmp #>(" + end + ")\n  bne " + done + "\n");
+		if (loop.passes() > 0) {
+			sb.append("  lda " + v + "_passes\n  cmp #1\n  beq " + done + "\n  dec " + v + "_passes\n");
+		}
+		sb.append("  lda #<(" + start + ")\n  sta " + v + "_ptr\n");
+		sb.append("  lda #>(" + start + ")\n  sta " + v + "_ptr+1\n");
+		sb.append("  jmp " + init + "\n" + done + ":\n  rts\n");
+	}
+
+	private int streamOffset(List<FrameEventCompiler.FrameEvent> events, int index,
+			SIDScoreIR.InstrumentIR initial, boolean compact) {
+		var prefix = events.subList(0, index);
+		if (compact) return compressVoiceEvents(prefix, initial).size() - 1; // Exclude terminator.
+		int bytes = index * 6;
+		var current = initial;
+		for (var event : prefix) {
+			if (event.instrument() != null && !event.instrument().equals(current)) {
+				current = event.instrument();
+				bytes += 6;
+			}
+		}
+		return bytes;
 	}
 
 	private void appendVoiceData(StringBuilder sb, SIDScoreIR.TimedScore score, int voiceIndex, boolean compactVoiceData) {

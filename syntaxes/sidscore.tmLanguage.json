@@ -297,7 +297,7 @@
       "patterns": [
         {
           "name": "keyword.control.statement.sidscore",
-          "match": "\\b(TITLE|AUTHOR|RELEASED|TEMPO|TIME|SYSTEM|SWING|LOOP|HOLD|TABLE|INSTR|VOICE|IMPORT|AS|TUNE)\\b"
+          "match": "\\b(TITLE|AUTHOR|RELEASED|TEMPO|TIME|SYSTEM|SWING|LOOP|FOREVER|FROM|TIMES|HOLD|TABLE|INSTR|VOICE|IMPORT|AS|TUNE)\\b"
         }
       ]
     }
