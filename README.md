@@ -228,6 +228,14 @@ Use `--single-tune` if the bundle exceeds the load or relocation limits.
 
 Instrument changes share identical update and reset routines on the same
 voice. Routines common to every instrument on a voice use direct calls.
+For voices with instrument changes, the exporter can share initialization
+code and look up instrument settings by index. When smaller than the
+pattern stream, a dictionary shared across voices encodes each distinct
+event with a one-byte index. End and instrument commands have reserved
+indices. If the events would overlap those indices, the exporter keeps
+the pattern stream. Vibrato sequences with one update per frame can store
+just the signed pitch deltas after an initial delay.
+
 A table duration includes the frame that loads the step. For example,
 `@1` advances on the next video frame. Gate and pitch entries use four
 bytes each (duration word, value byte and padding byte).
@@ -248,13 +256,13 @@ These are measured peaks, not a bound on arbitrary scores.
 
 | Score | System | Inline bytes | Optimized bytes | Saved | Inline peak cycles | Optimized peak cycles |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Ricochet | PAL | 18,762 | 11,645 | 7,117 | 4,079 | 3,943 |
+| Ricochet | PAL | 18,762 | 7,919 | 10,843 | 4,079 | 3,834 |
 | Forbidden Forest | NTSC | 10,461 | 7,076 | 3,385 | 1,648 | 1,990 |
 | Wizball | PAL | 6,185 | 3,953 | 2,232 | 1,065 | 1,366 |
 
-The ten-selection Ricochet PRG shrank from 58,199 to 27,120 bytes on
-disk. It loads through `$71EE`. Its relocated selector and data occupy
-`$4100` through `$A9EE` before page rounding. The load size excludes the
+The ten-selection Ricochet PRG shrank from 58,199 to 26,617 bytes on
+disk. It loads through `$6FF7`. Its relocated selector and data occupy
+`$3300` through `$99F7` before page rounding. The load size excludes the
 space reserved at runtime for the unpacked player. The selector keeps
 the existing CLI limitation for effect-only tunes described above.
 

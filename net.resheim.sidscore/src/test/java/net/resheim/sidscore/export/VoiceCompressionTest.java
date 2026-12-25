@@ -145,6 +145,36 @@ public class VoiceCompressionTest {
 		}
 	}
 
+	@Test public void indexedInstrumentsAndVibratoIgnoreZeroPageContents() throws Exception {
+		Path dir = folder.getRoot().toPath();
+		for (String system : List.of("PAL", "NTSC")) {
+			var tune = fixture(system, """
+					INSTR swell WAVE=SAW ADSR=2,6,6,4 VIBRATO=8,16,24,6 FILTER=LP CUTOFF=$0200 RES=3
+					INSTR slow WAVE=PULSE ADSR=0,4,8,2 PW=$0480 VIBRATO=5,16,1,0
+					LOOP FOREVER
+					VOICE 1 lead: O4 L8 (C swell D E slow F G reed A lead B)x6
+					VOICE 2 reed: O3 L8 (@inner)x10
+					""");
+			export(dir, tune, false, false);
+			export(dir, tune, true, false);
+			String asm = Files.readString(dir.resolve("packed.asm"));
+			assertTrue(asm.contains("event_column_0:"));
+			assertTrue(asm.contains("v1_init_instrument:"));
+			assertTrue(asm.contains("v1_vib_delta:"));
+			assertTrue(Files.size(dir.resolve("packed.prg")) < Files.size(dir.resolve("inline.prg")));
+			probe("1800", ".prg", ".sid");
+		}
+	}
+
+	@Test public void indexedEventsPreserveLongDurations() throws Exception {
+		var tune = fixture("PAL", "TEMPO 40\nVOICE 1 lead: O4 (C1 reed D1 lead E1)x4");
+		Path dir = folder.getRoot().toPath();
+		export(dir, tune, false, false);
+		export(dir, tune, true, false);
+		assertTrue(Files.readString(dir.resolve("packed.asm")).contains("event_column_1:"));
+		probe("1400", ".prg");
+	}
+
 	@Test public void selectorReconstructsEachPlayer() throws Exception {
 		var exporter = new SIDScoreExporter();
 		Path dir = folder.getRoot().toPath();

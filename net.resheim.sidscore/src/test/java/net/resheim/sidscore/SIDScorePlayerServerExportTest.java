@@ -202,11 +202,11 @@ public class SIDScorePlayerServerExportTest {
 					""";
 			Path asm = workDir.resolve("switch.asm");
 			assertExport(server, source, source.toUri().toString(), asm, 1, score);
-			assertTrue(Files.readString(asm).contains("v1_instrument_1.init"));
+			assertTrue(Files.readString(asm).contains("jsr v1_init_instrument"));
 			server.send(SrapProtocol.SET_INSTRUMENT, setInstrumentPayload(312, 1, true));
 			InstrumentState.read(server.readFrame(SrapProtocol.INSTRUMENT_STATE, 312));
 			assertExport(server, source, source.toUri().toString(), asm, 1, score);
-			assertTrue(!Files.readString(asm).contains("v1_instrument_1.init"));
+			assertTrue(!Files.readString(asm).contains("jsr v1_init_instrument"));
 			assertTrue(Files.readString(asm).contains("vib_table_0_loop:"));
 		} finally {
 			deleteRecursively(workDir);

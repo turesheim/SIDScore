@@ -41,7 +41,12 @@ def compare(directory, suffix, frames):
             init, play = word(data, 2), word(data, 4)
         else:
             init, play = 0x1000, 0x1400
-        players.append((machine(data), init, play, data))
+        cpu = machine(data)
+        # A switch before a gate-on reset used to dereference a null vibrato
+        # pointer. Make that change the pitch if it ever happens again.
+        if stem == 'packed':
+            cpu.mem[2:4] = bytes([7, 1])
+        players.append((cpu, init, play, data))
     sizes = [len(data)-2 for _, _, _, data in players]
     assert sizes[1] <= sizes[0], sizes
     peaks = [0, 0]
