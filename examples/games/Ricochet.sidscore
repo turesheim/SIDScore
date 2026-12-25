@@ -54,9 +54,17 @@ INSTR tick WAVE=NOISE ADSR=0,2,0,0
 
 ; 1 / Return Angle. The pickup springs up a fourth, rebounds in thirds.
 ; A / A' / bridge / return / flute break. One bar per line in the lead and bass.
+PATTERN pickup { B > E G16 F#16 E R B < B > E }
+PATTERN bassSkip { E E16 R16 > E < B R E B D }
+PATTERN backbeat {
+  kick O2 E minor O3 E snap X tick X
+  kick O2 E minor O3 E snap X minor O3 E
+  (kick O2 E major O3 C snap X tick X)x2
+}
+
 VOICE 1 comet:
   O4 L8
-  B > E G16 F#16 E R B < B > E
+  @pickup
   D C16 D16 E4 R8 < G > C E
   D4 < B8 G R D G B
   A16 B16 A F# D E F# A < B
@@ -65,14 +73,14 @@ VOICE 1 comet:
   F#4 E16 D16 < B A B > D F#
   D#16 E16 F# A F# D# < B A F#
   ; Bridge: trade a descending line for a quiet, high answer.
-  INSTR=velvet O5 E4 D8 C4 < B8 A G
+  velvet O5 E4 D8 C4 < B8 A G
   F# A > D F#4 E8 D < A
   B4 > D8 G4 F#8 E D
   C < B A G F# E D# B
-  INSTR=comet O4 B > E G16 F#16 E R B < B > E
+  comet O4 @pickup
   C E G B16 A16 G E D C
   < B > D# F# A16 G16 F# D# < B A
-  G16 A16 B > E4 INSTR=echo B16 G16 E8 < B R
+  G16 A16 B > E4 echo B16 G16 E8 < B R
   ; Let the triangle answer the hook while the rhythm section pulls back.
   O5 E4 G16 A16 B G4 E8 D
   C16 D16 E G E4 D8 C < B
@@ -82,11 +90,11 @@ VOICE 1 comet:
 VOICE 2 rubber:
   ; E minor / C / G / D, with octave skips on the weak beats.
   O2 L8
-  E E16 R16 > E < B R E B D
+  @bassSkip
   C G > C < G R C D E
   G G16 R16 > G < D R G B G
   D A > D < A D F# A D
-  E E16 R16 > E < B R E B D
+  @bassSkip
   C G > C < G R C E G
   D A > D < A R D E F#
   O1 B > F# B F# < B > D# F# A
@@ -94,7 +102,7 @@ VOICE 2 rubber:
   D4 A8 > D < F#4 A8 F#
   G4 D8 G B4 D8 G
   C G > C < G O1 B > F# B D#
-  O2 E E16 R16 > E < B R E B D
+  O2 @bassSkip
   C G > C < G R C E G
   O1 B > F# B F# < B > F# A B
   E B > E4 < E8 R B R
@@ -106,39 +114,30 @@ VOICE 2 rubber:
 VOICE 3 kick:
   ; Two-beat kick/snare backbeat with chord flashes between hits.
   L8
-  INSTR=kick O2 E INSTR=minor O3 E INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=minor O3 E INSTR=snap X INSTR=minor O3 E
-  INSTR=kick O2 E INSTR=major O3 C INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=major O3 C INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=major G INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=major G INSTR=snap X INSTR=major O2 G
-  INSTR=kick O2 E INSTR=major O3 D INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=major O3 D INSTR=snap X16 X16 INSTR=tick X
-  INSTR=kick O2 E INSTR=minor O3 E INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=minor O3 E INSTR=snap X INSTR=minor O3 E
-  INSTR=kick O2 E INSTR=major O3 C INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=major O3 C INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=major O3 D INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=major O3 D INSTR=snap X INSTR=major O3 D
-  INSTR=kick O2 E INSTR=major B INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=snap X16 X16 R8 X16 X16
+  @backbeat
+  kick O2 E major G snap X tick X
+  kick O2 E major G snap X major O2 G
+  kick O2 E major O3 D snap X tick X
+  kick O2 E major O3 D snap X16 X16 tick X
+  @backbeat
+  kick O2 E major O3 D snap X tick X
+  kick O2 E major O3 D snap X major O3 D
+  kick O2 E major B snap X tick X
+  kick O2 E snap X16 X16 R8 X16 X16
   ; The kit drops out for a contrary-motion triangle counterline.
-  INSTR=echo O3 A > C E A E C < A > C <
+  echo O3 A > C E A E C < A > C <
   D F# A > D A F# D < A
   G B > D G D < B G B
   > C E G E D# F# B F#
-  INSTR=kick O2 E INSTR=minor O3 E INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=minor O3 E INSTR=snap X INSTR=minor O3 E
-  INSTR=kick O2 E INSTR=major O3 C INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=major O3 C INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=major B INSTR=snap X INSTR=major O2 B
-  INSTR=kick O2 E INSTR=major B INSTR=snap X16 X16 X
-  INSTR=kick O2 E B > E4 INSTR=snap X8 R8 R4
-  INSTR=echo O4 R B G E R B G E
+  @backbeat
+  kick O2 E major B snap X major O2 B
+  kick O2 E major B snap X16 X16 X
+  kick O2 E B > E4 snap X8 R8 R4
+  echo O4 R B G E R B G E
   R G E C R G E C
-  INSTR=kick O2 E INSTR=minor A INSTR=snap X R INSTR=minor A8 R INSTR=tick X X
-  INSTR=kick O2 E INSTR=major B INSTR=snap X INSTR=tick X
-  INSTR=kick O2 E INSTR=snap X16 X16 INSTR=tick X R
+  kick O2 E minor A snap X R minor A8 R tick X X
+  kick O2 E major B snap X tick X
+  kick O2 E snap X16 X16 tick X R
 
 ; 2 / Serve. One bar to put the ball in motion.
 TUNE 2 {
@@ -146,7 +145,7 @@ TUNE 2 {
   TEMPO 150
   VOICE 1 comet: O4 L16 B > E G B R E G B > E4 R4
   VOICE 2 rubber: O2 L8 E B > E D E4 R4
-  VOICE 3 kick: O2 E8 INSTR=minor O3 E8 INSTR=snap X16 X16 INSTR=major O2 B8 INSTR=minor O3 E4 R4
+  VOICE 3 kick: O2 E8 minor O3 E8 snap X16 X16 major O2 B8 minor O3 E4 R4
 }
 
 ; 3 / Gravity. The same jump misses its landing.
@@ -157,7 +156,7 @@ TUNE 3 {
     O4 B8 > E8 G8 F#8 E4 < B4
     A8 > C8 E8 D8 C4 < A4
     G8 B8 > D8 C8 < B8 A8 G8 F#8
-    E2 INSTR=echo < B8 > E8 R4
+    E2 echo < B8 > E8 R4
   VOICE 2 rubber: O2 E2 B4 G4 C2 E4 G4 O1 B2 > D#2 E2 R2
   VOICE 3 echo: O4 G4 B4 R8 G8 E4 E4 G4 R8 E8 C4 D#4 F#4 A4 F#4 G2 R2
 }
@@ -175,7 +174,7 @@ TUNE 4 {
     D G B16 A16 G R D G B
     > C4 < B8 A G E D C
     < B > D G A16 B16 A F# E D
-    G4 INSTR=echo D8 B G4 R4
+    G4 echo D8 B G4 R4
   VOICE 2 rubber:
     O2 L8 G D > G < D G B > D < G
     D A > D < A D F# A D
@@ -186,14 +185,14 @@ TUNE 4 {
     G D G B D A > D < F#
     G4 > D8 G < G4 R4
   VOICE 3 major:
-    O3 L8 R G INSTR=snap X INSTR=major O3 G R G INSTR=snap X R
-    INSTR=major O3 R D INSTR=snap X INSTR=major O3 D R D INSTR=snap X R
-    INSTR=minor O3 R E INSTR=snap X INSTR=minor O3 E R E INSTR=snap X R
-    INSTR=major O3 R C INSTR=snap X INSTR=major O3 C R C INSTR=snap X16 X16 X
-    INSTR=echo O4 B4 D8 G R B A G
+    O3 L8 R G snap X major O3 G R G snap X R
+    major O3 R D snap X major O3 D R D snap X R
+    minor O3 R E snap X minor O3 E R E snap X R
+    major O3 R C snap X major O3 C R C snap X16 X16 X
+    echo O4 B4 D8 G R B A G
     E G > C4 < G8 E D E
     D4 G8 B A4 F#8 D
-    INSTR=major O3 G4 INSTR=snap X8 X INSTR=major O3 G4 R4
+    major O3 G4 snap X8 X major O3 G4 R4
 }
 
 ; Use the spare voice first. Overlapping cues may temporarily borrow a music voice.
@@ -331,13 +330,20 @@ TUNE 9 {
 }
 
 ; 10 / Bank Shot. In-game loop, 16 bars. Voice 3 is available for effects.
-; The bass answers the lead on the offbeats. One bar per line.
+; The bass answers the lead on the offbeats. @offbeats spans two bars.
 TUNE 10 {
   TITLE "Ricochet - Bank Shot"
   TEMPO 125
   LOOP FOREVER
+
+  PATTERN rebound { R E G B R A G16 F#16 E }
+  PATTERN offbeats {
+    E R B E > E < B R G
+    O2 G R D G B D R B
+  }
+
   VOICE 1 comet:
-    O4 L8 R E G B R A G16 F#16 E
+    O4 L8 @rebound
     O4 R G B > D4 < B8 A R
     O4 R E A B > C4 < A8 G
     O4 F#4 R8 A F# D# R B
@@ -345,29 +351,26 @@ TUNE 10 {
     O4 R G B > E4 D8 < B R
     O4 A G E4 R8 G F# E
     O4 D#8 F# B4 R8 A F# D#
-    INSTR=echo O5 E4 R8 D C4 R8 G
+    echo O5 E4 R8 D C4 R8 G
     O5 D4 R8 C < B4 G8 A
     O4 B > C E4 R8 D C < A
     O4 F# A > D4 R8 < B A F#
-    INSTR=comet O4 R E G B R A G16 F#16 E
+    comet O4 @rebound
     O4 R G B > D4 E8 D < B
     O4 A4 G8 E R C E A
     O4 B8 A F# D# E4 R4
   VOICE 2 rubber:
-    O2 L8 E R B E > E < B R G
-    O2 G R D G B D R B
+    O2 L8 @offbeats
     O2 C R G C > C < G R E
     O1 B R > F# < B > B F# D# F#
-    O2 E R B E > E < B R G
-    O2 G R D G B D R B
+    O2 @offbeats
     O2 A R E A > C < E R A
     O1 B R > F# < B > D# F# A B
     O2 C G R > C < E G C R
     O2 G D R B G D B R
     O2 A E R > C < A E G R
     O2 D A R > D < F# A D F#
-    O2 E R B E > E < B R G
-    O2 G R D G B D R B
+    O2 @offbeats
     O2 A R E A > C < E R A
     O1 B > F# A D# E B < B > D#
 }
