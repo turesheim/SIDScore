@@ -188,6 +188,31 @@ public class VoiceCompressionTest {
 		}
 	}
 
+	@Test public void vibratoFollowsPitchAndSharesOneCycleAcrossVoices() throws Exception {
+		Path dir = folder.getRoot().toPath();
+		for (String system : List.of("PAL", "NTSC")) {
+			var tune = fixture(system, """
+					TEMPO 60
+					INSTR low WAVE=TRI ADSR=0,3,8,2 VIBRATO=0,16,64,16
+					INSTR high WAVE=SAW ADSR=0,3,8,2 VIBRATO=4,16,64,16
+					TABLE pitch jumps { 0 @8 +12 @8 -12 @8 LOOP }
+					INSTR moving WAVE=TRI ADSR=0,3,8,2 VIBRATO=0,16,64,16 PITCHSEQ=jumps
+					VOICE 1 low: O2 C1
+					VOICE 2 high: O6 C1
+					VOICE 3 moving: O4 C1
+					""");
+			var exporter = new SIDScoreExporter();
+			Path asm = dir.resolve("vibrato.asm");
+			exporter.writeStandaloneAsm(tune, asm);
+			String text = Files.readString(asm);
+			assertTrue(text.contains("vib_table_0_data:") && !text.contains("vib_table_1_data:"));
+			assertEquals(3 * 4 + (3 + 16) * 2 + 4, exporter.estimateProgramStats(tune).tableBytes());
+			Files.writeString(asm, text + "\n.word vib_scale\n");
+			exporter.assemble(asm, dir.resolve("vibrato.prg"));
+			probe("vibrato", system);
+		}
+	}
+
 	@Test public void indexedEventsPreserveLongDurations() throws Exception {
 		var tune = fixture("PAL", "TEMPO 40\nVOICE 1 lead: O4 (C1 reed D1 lead E1)x4");
 		Path dir = folder.getRoot().toPath();

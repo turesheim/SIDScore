@@ -904,8 +904,8 @@ import java.util.stream.Collectors;
     }
     var stats = exporter.estimateProgramStats(tune);
     int player = core.getAsInt() - stats.scoreBytes();
-    System.out.printf("  Runtime player: %d bytes (includes state and %d-byte frequency table)%n",
-        player, stats.noteFreqTableBytes());
+    String table = stats.noteFreqTableBytes() == 0 ? "" : " and " + stats.noteFreqTableBytes() + "-byte frequency table";
+    System.out.printf("  Runtime player: %d bytes (includes state%s)%n", player, table);
     System.out.printf("  Score: %d bytes (events %d, tables %d), player + score: %d bytes%n",
         stats.scoreBytes(), stats.voiceEventBytes(), stats.tableBytes(), core.getAsInt());
     System.out.printf("  Launch, IRQ, display and padding: %d bytes%n", imageBytes - core.getAsInt());

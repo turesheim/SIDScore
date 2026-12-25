@@ -135,8 +135,8 @@ public class SIDScorePlayerServerExportTest {
 				String asm = Files.readString(asmPath);
 				assertTrue(asm.contains("jsr v1_vibseq_update"));
 				assertTrue(asm.contains("v1_vibseq_reset:"));
-				assertTrue(asm.contains("adc v1_vib_off"));
-				assertTrue(asm.contains("// VIBSEQ generated fine pitch tables (signed SID frequency deltas)"));
+				assertTrue(asm.contains("jsr vib_scale"));
+				assertTrue(asm.contains("// vib_table_0: relative rate"));
 				assertTrue(asm.contains("vib_table_0_loop:"));
 			}
 		} finally {
@@ -158,7 +158,7 @@ public class SIDScorePlayerServerExportTest {
 				assertExport(server, sourcePath, sourcePath.toUri().toString(), asmPath, 1, SOURCE_WITH_VIBRATO);
 				String asm = Files.readString(asmPath);
 				assertTrue(asm.contains("jsr v1_vibseq_update"));
-				assertTrue(asm.contains("// vib_table_0: ref MIDI 60 delay 4 rate 16 amp 64 inc 0"));
+				assertTrue(asm.contains("// vib_table_0: relative rate 16 amp 64 inc 0"));
 				assertTrue(asm.contains("vib_table_0_loop:"));
 			}
 		} finally {
@@ -180,7 +180,7 @@ public class SIDScorePlayerServerExportTest {
 				assertExport(server, sourcePath, sourcePath.toUri().toString(), asmPath, 1,
 						SOURCE_WITH_VIBRATO_RISE);
 				String asm = Files.readString(asmPath);
-				assertTrue(asm.contains("// vib_table_0: ref MIDI 60 delay 0 rate 24 amp 64 inc 16"));
+				assertTrue(asm.contains("// vib_table_0: relative rate 24 amp 64 inc 16"));
 				assertVibseqHasRampPrefix(asm, "vib_table_0");
 			}
 		} finally {

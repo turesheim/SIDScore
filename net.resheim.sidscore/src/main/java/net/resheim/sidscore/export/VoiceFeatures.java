@@ -56,7 +56,10 @@ record VoiceFeatures(boolean gate, boolean wave, boolean pwm, boolean pitch, boo
 			words(out, voice, "pitch_cnt");
 			bytes(out, voice, "pitch_idx", "pitch_off");
 		}
-		if (vibrato) words(out, voice, "vib_cnt", "vib_ptr", "vib_off");
+		if (vibrato) {
+			bytes(out, voice, "vib_cnt");
+			words(out, voice, "vib_ptr", "vib_off");
+		}
 		bytes(out, voice, "active", "noise");
 		if (filter) {
 			words(out, voice, "filter_base", "filter_cutoff");

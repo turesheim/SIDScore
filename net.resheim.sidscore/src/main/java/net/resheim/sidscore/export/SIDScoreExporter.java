@@ -347,7 +347,10 @@ public final class SIDScoreExporter {
 		}
 		if (encoding.shared()) VoiceCompression.appendDecoder(sb, compactVoiceData);
 		for (int v = 1; v <= 3; v++) {
-			if (compactVoiceData) {
+			if (compress && !score.voices().containsKey(v)) {
+				// Preserve the empty stream's gate-off write (including module SFX interception).
+				sb.append("v" + v + "_update:\n  lda #0\n  sta $" + hex4(sidVoiceBase(v) + 4) + "\n  rts\n");
+			} else if (compactVoiceData) {
 				appendCompactVoiceUpdate(sb, "v" + v, v, freqRegFromHz(NOISE_HZ, score.system()), encoding.shared(), features[v]);
 			} else {
 				appendRawVoiceUpdate(sb, "v" + v, v, instrumentProfiles(score.voices().get(v)).size() > 1, encoding, features[v]);
@@ -355,17 +358,20 @@ public final class SIDScoreExporter {
 		}
 
 		for (int v = 1; v <= 3; v++) {
+			if (compress && !score.voices().containsKey(v)) continue;
 			List<SIDScoreIR.InstrumentIR> profiles = instrumentProfiles(score.voices().get(v));
 			if (profiles.size() > 1) {
-				appendSwitchingInstruments(sb, score, v, profiles, features[v]);
+				appendSwitchingInstruments(sb, score, v, profiles, features[v], vibratoTables);
 			} else {
 				var voice = score.voices().get(v);
 				instrumentRoutines(score, v, voice == null ? null : voice.instrument(),
-						vibratoTables.byVoice().get(v), filterRouteMask, features[v]).values().forEach(sb::append);
+						vibratoTables, filterRouteMask, features[v]).values().forEach(sb::append);
 			}
+			if (features[v].vibrato()) appendVibratoUpdate(sb, "v" + v);
 			appendApplyNote(sb, "v" + v, v, features[v]);
 		}
 
+		if (Arrays.stream(features, 1, 4).anyMatch(VoiceFeatures::vibrato)) appendVibratoScale(sb);
 		if (!module) sb.append("sidscore_music_end:\n");
 		if (installIrq) {
 			appendPrgVisuals(sb, score, init, play);
@@ -378,9 +384,9 @@ public final class SIDScoreExporter {
 		appendWaveTables(sb, score);
 		appendGateTables(sb, score);
 		appendPitchTables(sb, score);
-		appendVibratoTables(sb, vibratoTables.tables());
+		appendVibratoTables(sb, vibratoTables);
 		appendFilterTables(sb, score);
-		appendNoteFreqTable(sb, score);
+		if (noteTableBytes(score) > 0) appendNoteFreqTable(sb, score);
 		if (!module) {
 			// Measure emitted code and state, including the standalone play trampoline.
 			// Skip the IRQ wrapper, screen, fixed-address gaps and BASIC launcher.
@@ -524,7 +530,6 @@ public final class SIDScoreExporter {
 		}
 		if (features.vibrato()) {
 			sb.append("  sta " + label + "_vib_cnt\n");
-			sb.append("  sta " + label + "_vib_cnt+1\n");
 			sb.append("  sta " + label + "_vib_ptr\n");
 			sb.append("  sta " + label + "_vib_ptr+1\n");
 			sb.append("  sta " + label + "_vib_off\n");
@@ -583,20 +588,9 @@ public final class SIDScoreExporter {
 				}
 			}
 		}
-		for (VibratoTable table : buildVibratoTables(score).tables()) {
-			tableBytes += table.byteSize();
-		}
+		for (VibratoTable table : buildVibratoTables(score).byKey().values()) tableBytes += table.byteSize();
 
-		for (SIDScoreIR.TimedVoice voice : score.voices().values()) {
-			List<SIDScoreIR.InstrumentIR> profiles = instrumentProfiles(voice);
-			if (profiles.size() <= 1) continue;
-			for (int i = 0; i < profiles.size(); i++) {
-				VibratoTable table = profileVibrato(score, voice, profiles.get(i), i);
-				if (table != null) tableBytes += table.byteSize();
-			}
-		}
-
-		var totals = new ProgramStats(encoding.bytes() - encoding.saved(), rawVoiceEventBytes, tableBytes, NOTE_FREQ_TABLE_BYTES);
+		var totals = new ProgramStats(encoding.bytes() - encoding.saved(), rawVoiceEventBytes, tableBytes, noteTableBytes(score));
 		List<Integer> parts = new ArrayList<>();
 		for (int i = 0; i < encoding.voices().size(); i++) {
 			var voice = encoding.voices().get(i);
@@ -1656,132 +1650,49 @@ public final class SIDScoreExporter {
 		sb.append("\n");
 	}
 
-	private static final record VibratoTables(Map<Integer, VibratoTable> byVoice, List<VibratoTable> tables) {
+	/** A ratio is independent of note, SID clock and voice. Only the reset
+	 * routine needs the delay. Store one ramp and one complete LFO cycle. */
+	private record VibratoKey(int rate, int amp, int inc) {
+		VibratoKey(SIDScoreIR.VibratoIR v) {
+			this(v.rate(), v.amp(), v.inc());
+		}
 	}
 
-	private static final record VibratoKey(SIDScoreIR.VideoSystem system, int referenceMidi,
-			int delay, int rate, int amp, int inc) {
-	}
-
-	private static final record VibratoStep(int additionalFrames, int delta) {
-	}
-
-	private static final record VibratoTable(String name, VibratoKey key,
-			List<VibratoStep> steps, int loopStartStep, boolean dense) {
+	private record VibratoTable(String name, VibratoKey key, List<Integer> ratios, int loopStart) {
 		int byteSize() {
-			return steps.size() * (dense() ? 2 : 4);
+			return ratios.size() * 2 + 4; // end marker and loop address
+		}
+	}
+
+	private record VibratoTables(Map<VibratoKey, VibratoTable> byKey) {
+		VibratoTable get(SIDScoreIR.InstrumentIR instrument) {
+			return instrument == null ? null : byKey.get(new VibratoKey(instrument.vibrato()));
 		}
 	}
 
 	private VibratoTables buildVibratoTables(SIDScoreIR.TimedScore score) {
-		Map<Integer, VibratoTable> byVoice = new LinkedHashMap<>();
-		Map<VibratoKey, VibratoTable> byKey = new LinkedHashMap<>();
-		List<VibratoTable> tables = new ArrayList<>();
-		for (int voiceIndex = 1; voiceIndex <= 3; voiceIndex++) {
-			SIDScoreIR.TimedVoice tv = score.voices().get(voiceIndex);
-			if (tv == null || tv.instrument() == null || instrumentProfiles(tv).size() > 1
-					|| !tv.instrument().vibrato().active()) {
-				continue;
-			}
-			int referenceMidi = firstMelodicMidi(tv);
-			if (referenceMidi < 0) {
-				continue;
-			}
-			SIDScoreIR.VibratoIR vibrato = tv.instrument().vibrato();
-			VibratoKey key = new VibratoKey(score.system(), referenceMidi,
-					vibrato.delay(), vibrato.rate(), vibrato.amp(), vibrato.inc());
-			VibratoTable table = byKey.get(key);
-			if (table == null) {
-				table = buildVibratoTable(String.valueOf(tables.size()), key);
-				byKey.put(key, table);
-				tables.add(table);
-			}
-			byVoice.put(voiceIndex, table);
-		}
-		return new VibratoTables(byVoice, tables);
-	}
-
-	private int firstMelodicMidi(SIDScoreIR.TimedVoice tv) {
-		for (SIDScoreIR.TimedEvent event : tv.events()) {
-			if (event.type() == SIDScoreIR.TimedType.NOTE && event.pitchMidi().isPresent()) {
-				return clampMidi(event.pitchMidi().getAsInt());
+		Map<VibratoKey, VibratoTable> tables = new LinkedHashMap<>();
+		for (int v = 1; v <= 3; v++) {
+			for (var instrument : instrumentProfiles(score.voices().get(v))) {
+				var settings = instrument.vibrato();
+				if (settings.active()) tables.computeIfAbsent(new VibratoKey(settings),
+						key -> buildVibratoTable(String.valueOf(tables.size()), key));
 			}
 		}
-		return -1;
+		return new VibratoTables(tables);
 	}
 
 	private VibratoTable buildVibratoTable(String name, VibratoKey key) {
-		List<Integer> deltas = new ArrayList<>();
-		for (int i = 0; i < key.delay(); i++) {
-			deltas.add(0);
+		int ramp = key.inc() == 0 ? 0 : (key.amp() - 1) / key.inc();
+		int frames = ramp + vibratoPeriod(key.rate());
+		List<Integer> ratios = new ArrayList<>(frames);
+		for (int i = 1; i <= frames; i++) {
+			int depth = i <= ramp ? i * key.inc() : key.amp();
+			double radians = ((i * key.rate()) & 255) * (2.0 * Math.PI / 256.0);
+			double semitones = Math.sin(radians) * (depth / 255.0) * VIBRATO_MAX_SEMITONES;
+			ratios.add((int) Math.round(Math.expm1(semitones * Math.log(2.0) / 12.0) * 65536));
 		}
-
-		int phase = 0;
-		int loopStartFrame;
-		if (key.inc() == 0) {
-			loopStartFrame = deltas.size();
-		} else {
-			loopStartFrame = -1;
-			int depth = 0;
-			while (loopStartFrame < 0) {
-				depth = Math.min(key.amp(), depth + key.inc());
-				phase = (phase + key.rate()) & 0xFF;
-				if (depth >= key.amp()) {
-					loopStartFrame = deltas.size();
-				}
-				deltas.add(vibratoDelta(key.referenceMidi(), key.system(), phase, depth));
-			}
-		}
-
-		int period = vibratoPeriod(key.rate());
-		int emittedLoopFrames = key.inc() == 0 ? 0 : 1;
-		for (int i = emittedLoopFrames; i < period; i++) {
-			phase = (phase + key.rate()) & 0xFF;
-			deltas.add(vibratoDelta(key.referenceMidi(), key.system(), phase, key.amp()));
-		}
-
-		return compressVibratoTable(name, key, deltas, loopStartFrame);
-	}
-
-	private VibratoTable compressVibratoTable(String name, VibratoKey key,
-			List<Integer> deltas, int loopStartFrame) {
-		List<VibratoStep> steps = new ArrayList<>();
-		compressVibratoRange(deltas, 0, loopStartFrame, steps);
-		int loopStartStep = steps.size();
-		compressVibratoRange(deltas, loopStartFrame, deltas.size(), steps);
-		// Only the initial delay needs a counter when every following step
-		// lasts a single frame. Leave small and sparse tables run-length encoded.
-		boolean dense = compress && steps.size() >= 8 && steps.getFirst().additionalFrames() <= 255
-				&& steps.stream().skip(1).allMatch(step -> step.additionalFrames() == 0);
-		return new VibratoTable(name, key, List.copyOf(steps), loopStartStep, dense);
-	}
-
-	private void compressVibratoRange(List<Integer> deltas, int start, int end, List<VibratoStep> steps) {
-		for (int index = start; index < end; ) {
-			int delta = deltas.get(index);
-			int run = 1;
-			while (index + run < end && deltas.get(index + run) == delta && run < 0x10000) {
-				run++;
-			}
-			steps.add(new VibratoStep(run - 1, delta));
-			index += run;
-		}
-	}
-
-	private int vibratoDelta(int referenceMidi, SIDScoreIR.VideoSystem system, int phase, int depth) {
-		double radians = (phase / 256.0) * Math.PI * 2.0;
-		double depthSemitones = (depth / 255.0) * VIBRATO_MAX_SEMITONES;
-		double offsetSemitones = Math.sin(radians) * depthSemitones;
-		int base = freqRegFromMidi(referenceMidi, system);
-		int bent = freqRegFromMidi(referenceMidi + offsetSemitones, system);
-		int delta = bent - base;
-		if (delta < -32768) {
-			return -32768;
-		}
-		if (delta > 32767) {
-			return 32767;
-		}
-		return delta;
+		return new VibratoTable(name, key, ratios, ramp);
 	}
 
 	private int vibratoPeriod(int rate) {
@@ -2339,102 +2250,65 @@ public final class SIDScoreExporter {
 		sb.append("  rts\n\n");
 	}
 
-	private void appendVibSeqUpdate(StringBuilder sb, String label, int voiceIndex, VibratoTable vibTable) {
-		String cnt = label.toLowerCase() + "_vib_cnt";
-		String ptr = label.toLowerCase() + "_vib_ptr";
-		String vibOff = label.toLowerCase() + "_vib_off";
-		String activeVar = label.toLowerCase() + "_active";
-		String noiseVar = label.toLowerCase() + "_noise";
-		String applyNote = label + "_apply_note";
-
-		sb.append(label + "_vibseq_update:\n");
-		sb.append("  lda " + activeVar + "\n");
-		sb.append("  bne " + label + "_vib_check_noise\n");
-		sb.append("  rts\n");
-		sb.append(label + "_vib_check_noise:\n");
-		sb.append("  lda " + noiseVar + "\n");
-		sb.append("  beq " + label + "_vib_active\n");
-		sb.append("  rts\n");
-		sb.append(label + "_vib_active:\n");
-		if (vibTable != null) {
-			String tableLabel = vibTableLabel(vibTable.name());
-			sb.append("  lda " + cnt + "\n");
-			sb.append("  ora " + cnt + "+1\n");
-			sb.append("  beq " + label + "_vib_load\n");
-			sb.append("  lda " + cnt + "\n");
-			sb.append("  bne " + label + "_vib_dec_lo\n");
-			sb.append("  dec " + cnt + "+1\n");
-			sb.append("  lda #$ff\n");
-			sb.append("  sta " + cnt + "\n");
-			sb.append("  rts\n");
-			sb.append(label + "_vib_dec_lo:\n");
-			sb.append("  dec " + cnt + "\n");
-			sb.append("  rts\n\n");
-
-			sb.append(label + "_vib_load:\n");
-			sb.append("  lda " + ptr + "\n");
-			sb.append("  sta TMP_PTR\n");
-			sb.append("  lda " + ptr + "+1\n");
-			// A switch can create a gate-off event before the first vibrato
-			// reset. Never dereference the cleared pointer as a zero-page table.
-			sb.append("  sta TMP_PTR+1\n  ora TMP_PTR\n  beq " + label + "_vib_apply\n");
-			if (vibTable.dense()) {
-				int delay = vibTable.steps().getFirst().additionalFrames();
-				if (delay != 0) {
-					sb.append("  lda TMP_PTR+1\n  cmp #>" + tableLabel + "_data\n  bne " + label + "_vib_delta\n");
-					sb.append("  lda TMP_PTR\n  cmp #<" + tableLabel + "_data\n  bne " + label + "_vib_delta\n");
-					sb.append("  lda #" + delay + "\n  sta " + cnt + "\n" + label + "_vib_delta:\n");
-				}
-				sb.append("  ldy #0\n");
-			} else {
-				sb.append("  ldy #0\n  lda (TMP_PTR),y\n  sta " + cnt + "\n");
-				sb.append("  iny\n  lda (TMP_PTR),y\n  sta " + cnt + "+1\n  iny\n");
-			}
-			sb.append("  lda (TMP_PTR),y\n");
-			sb.append("  sta " + vibOff + "\n");
-			sb.append("  iny\n");
-			sb.append("  lda (TMP_PTR),y\n");
-			sb.append("  sta " + vibOff + "+1\n");
-			sb.append("  lda " + ptr + "\n");
-			sb.append("  clc\n");
-			sb.append(vibTable.dense() ? "  adc #2\n" : "  adc #4\n");
-			sb.append("  sta " + ptr + "\n");
-			sb.append("  bcc " + label + "_vib_ptr_advanced\n");
-			sb.append("  inc " + ptr + "+1\n");
-			sb.append(label + "_vib_ptr_advanced:\n");
-			sb.append("  lda " + ptr + "\n");
-			sb.append("  cmp #<" + tableLabel + "_end\n");
-			sb.append("  bne " + label + "_vib_apply\n");
-			sb.append("  lda " + ptr + "+1\n");
-			sb.append("  cmp #>" + tableLabel + "_end\n");
-			sb.append("  bne " + label + "_vib_apply\n");
-			sb.append("  lda #<" + tableLabel + "_loop\n");
-			sb.append("  sta " + ptr + "\n");
-			sb.append("  lda #>" + tableLabel + "_loop\n");
-			sb.append("  sta " + ptr + "+1\n");
-			sb.append(label + "_vib_apply:\n");
-			sb.append("  jsr " + applyNote + "\n");
-			sb.append("  rts\n");
+	private void appendVibratoReset(StringBuilder sb, String v, VibratoTable table, int delay) {
+		sb.append(v + "_vibseq_reset:\n  lda #0\n  sta " + v + "_vib_off\n  sta " + v + "_vib_off+1\n");
+		if (table == null) {
+			sb.append("  sta " + v + "_vib_ptr\n  sta " + v + "_vib_ptr+1\n");
 		} else {
-			sb.append("  rts\n");
+			String data = vibTableLabel(table.name()) + "_data";
+			sb.append("  lda #<" + data + "\n  sta " + v + "_vib_ptr\n");
+			sb.append("  lda #>" + data + "\n  sta " + v + "_vib_ptr+1\n");
+			sb.append("  lda #" + delay + "\n");
 		}
-		sb.append(label + "_vibseq_reset:\n");
-		sb.append("  lda #$00\n");
-		sb.append("  sta " + cnt + "\n");
-		sb.append("  sta " + cnt + "+1\n");
-		sb.append("  sta " + vibOff + "\n");
-		sb.append("  sta " + vibOff + "+1\n");
-		if (vibTable != null) {
-			String tableLabel = vibTableLabel(vibTable.name());
-			sb.append("  lda #<" + tableLabel + "_data\n");
-			sb.append("  sta " + ptr + "\n");
-			sb.append("  lda #>" + tableLabel + "_data\n");
-			sb.append("  sta " + ptr + "+1\n");
-		} else {
-			sb.append("  sta " + ptr + "\n");
-			sb.append("  sta " + ptr + "+1\n");
-		}
-		sb.append("  rts\n\n");
+		sb.append("  sta " + v + "_vib_cnt\n  rts\n");
+	}
+
+	private void appendVibratoUpdate(StringBuilder sb, String v) {
+		sb.append("""
+				%1$s_vibseq_update:
+				  lda %1$s_active
+				  beq %1$s_vib_done
+				  lda %1$s_noise
+				  bne %1$s_vib_done
+				  lda %1$s_vib_cnt
+				  beq %1$s_vib_load
+				  dec %1$s_vib_cnt
+				%1$s_vib_done:
+				  rts
+				%1$s_vib_load:
+				  lda %1$s_vib_ptr
+				  sta TMP_PTR
+				  lda %1$s_vib_ptr+1
+				  sta TMP_PTR+1
+				  ora TMP_PTR
+				  beq %1$s_vib_done
+				  ldy #1
+				  lda (TMP_PTR),y
+				  cmp #$80
+				  bne %1$s_vib_delta
+				  iny
+				  lda (TMP_PTR),y
+				  tax
+				  iny
+				  lda (TMP_PTR),y
+				  sta TMP_PTR+1
+				  stx TMP_PTR
+				  ldy #1
+				  lda (TMP_PTR),y
+				%1$s_vib_delta:
+				  sta %1$s_vib_off+1
+				  dey
+				  lda (TMP_PTR),y
+				  sta %1$s_vib_off
+				  clc
+				  lda TMP_PTR
+				  adc #2
+				  sta %1$s_vib_ptr
+				  lda TMP_PTR+1
+				  adc #0
+				  sta %1$s_vib_ptr+1
+				  jmp %1$s_apply_note
+				""".formatted(v));
 	}
 
 	private void appendApplyNote(StringBuilder sb, String label, int voiceIndex, VoiceFeatures features) {
@@ -2454,59 +2328,102 @@ public final class SIDScoreExporter {
 		}
 		sb.append("  asl\n");
 		sb.append("  tay\n");
-		sb.append("  lda note_freq_table,y\n");
 		if (!features.vibrato()) {
+			sb.append("  lda note_freq_table,y\n");
 			sb.append("  sta $" + hex4(base) + "\n  iny\n  lda note_freq_table,y\n");
 			sb.append("  sta $" + hex4(base + 1) + "\n  rts\n\n");
 			return;
 		}
-		sb.append("  sta tmp_word\n");
-		sb.append("  iny\n");
-		sb.append("  lda note_freq_table,y\n");
-		sb.append("  sta tmp_word+1\n");
-		sb.append("  lda " + vibOff + "\n");
-		sb.append("  ora " + vibOff + "+1\n");
-		sb.append("  beq " + label + "_apply_note_write\n");
-		sb.append("  lda " + vibOff + "+1\n");
-		sb.append("  bmi " + label + "_apply_vib_neg\n");
-		sb.append("  lda tmp_word\n");
-		sb.append("  clc\n");
-		sb.append("  adc " + vibOff + "\n");
-		sb.append("  sta tmp_word\n");
-		sb.append("  lda tmp_word+1\n");
-		sb.append("  adc " + vibOff + "+1\n");
-		sb.append("  sta tmp_word+1\n");
-		sb.append("  bcc " + label + "_apply_note_write\n");
-		sb.append("  lda #$ff\n");
-		sb.append("  sta tmp_word\n");
-		sb.append("  sta tmp_word+1\n");
-		sb.append("  jmp " + label + "_apply_note_write\n");
-		sb.append(label + "_apply_vib_neg:\n");
-		sb.append("  lda tmp_word\n");
-		sb.append("  clc\n");
-		sb.append("  adc " + vibOff + "\n");
-		sb.append("  sta tmp_word\n");
-		sb.append("  lda tmp_word+1\n");
-		sb.append("  adc " + vibOff + "+1\n");
-		sb.append("  sta tmp_word+1\n");
-		sb.append("  bcs " + label + "_apply_vib_nonzero\n");
-		sb.append("  lda #$01\n");
-		sb.append("  sta tmp_word\n");
-		sb.append("  lda #$00\n");
-		sb.append("  sta tmp_word+1\n");
-		sb.append("  jmp " + label + "_apply_note_write\n");
-		sb.append(label + "_apply_vib_nonzero:\n");
-		sb.append("  lda tmp_word\n");
-		sb.append("  ora tmp_word+1\n");
-		sb.append("  bne " + label + "_apply_note_write\n");
-		sb.append("  lda #$01\n");
-		sb.append("  sta tmp_word\n");
-		sb.append(label + "_apply_note_write:\n");
-		sb.append("  lda tmp_word\n");
-		sb.append("  sta $" + hex4(base + 0) + "\n");
-		sb.append("  lda tmp_word+1\n");
-		sb.append("  sta $" + hex4(base + 1) + "\n");
-		sb.append("  rts\n\n");
+		sb.append("  lda " + vibOff + "\n  sta TMP_PTR\n  lda " + vibOff + "+1\n  sta TMP_PTR+1\n");
+		sb.append("  jsr vib_scale\n  sta $" + hex4(base) + "\n  txa\n  sta $" + hex4(base + 1) + "\n  rts\n\n");
+	}
+
+	/** Y is twice the current note. TMP_PTR is the signed fractional change
+	 * in units of 1/65536. Return the rounded frequency in A (low) and X.
+	 * Multiplying a negative fraction as unsigned already includes the base
+	 * frequency. For positive fractions add it after the shift-and-add loop. */
+	private void appendVibratoScale(StringBuilder sb) {
+		sb.append("""
+				vib_scale:
+				  ora TMP_PTR
+				  bne vib_bend
+				  lda note_freq_table,y
+				  ldx note_freq_table+1,y
+				  rts
+				vib_bend:
+				  sty tmp_byte
+				  cpy #214
+				  bcc vib_multiply
+				  // Use the octave below to retain downward bends above SID saturation.
+				  tya
+				  sbc #24
+				  tay
+				vib_multiply:
+				  lda TMP_PTR+1
+				  pha
+				  lda #0
+				  sta tmp_word+1
+				  ldx #16
+				vib_bit:
+				  lsr TMP_PTR+1
+				  ror TMP_PTR
+				  bcc vib_shift
+				  clc
+				  adc note_freq_table,y
+				  sta tmp_word
+				  lda tmp_word+1
+				  adc note_freq_table+1,y
+				  sta tmp_word+1
+				  lda tmp_word
+				vib_shift:
+				  ror tmp_word+1
+				  ror
+				  dex
+				  bne vib_bit
+				  // Carry holds the rounding bit.
+				  sta tmp_word
+				  pla
+				  bmi vib_negative
+				  lda tmp_word
+				  adc note_freq_table,y
+				  sta tmp_word
+				  lda tmp_word+1
+				  adc note_freq_table+1,y
+				  bcs vib_max
+				  jmp vib_range
+				vib_negative:
+				  lda tmp_word
+				  adc #0
+				  sta tmp_word
+				  lda tmp_word+1
+				  adc #0
+				vib_range:
+				  tax
+				  lda tmp_word
+				  ldy tmp_byte
+				  cpy #214
+				  bcc vib_low
+				  asl
+				  sta tmp_word
+				  txa
+				  rol
+				  bcs vib_max
+				  tax
+				  lda tmp_word
+				  rts
+				vib_low:
+				  cpx #0
+				  bne vib_return
+				  cmp note_freq_table
+				  bcs vib_return
+				  lda note_freq_table
+				vib_return:
+				  rts
+				vib_max:
+				  lda #$ff
+				  tax
+				  rts
+				""");
 	}
 
 	private void appendFilterSeqUpdate(StringBuilder sb, String label, int voiceIndex, SIDScoreIR.TableIR filterTable,
@@ -2726,28 +2643,18 @@ public final class SIDScoreExporter {
 		}
 	}
 
-	private void appendVibratoTables(StringBuilder sb, List<VibratoTable> tables) {
-		if (tables.isEmpty())
-			return;
-		sb.append("// VIBSEQ generated fine pitch tables (signed SID frequency deltas)\n");
-		for (VibratoTable table : tables) {
+	private void appendVibratoTables(StringBuilder sb, VibratoTables tables) {
+		for (var table : tables.byKey().values()) {
 			String label = vibTableLabel(table.name());
-			sb.append("// " + label + ": ref MIDI " + table.key().referenceMidi()
-					+ " delay " + table.key().delay()
-					+ " rate " + table.key().rate()
-					+ " amp " + table.key().amp()
-					+ " inc " + table.key().inc() + "\n");
+			sb.append("// " + label + ": relative rate " + table.key().rate()
+					+ " amp " + table.key().amp() + " inc " + table.key().inc() + "\n");
 			sb.append(label + "_data:\n");
-			for (int i = 0; i < table.steps().size(); i++) {
-				if (i == table.loopStartStep()) {
-					sb.append(label + "_loop:\n");
-				}
-				VibratoStep step = table.steps().get(i);
-				sb.append("  .word ");
-				if (!table.dense()) sb.append("$" + hex4(step.additionalFrames()) + ", ");
-				sb.append("$" + hex4(step.delta() & 0xFFFF) + "\n");
+			for (int i = 0; i < table.ratios().size(); i++) {
+				if (i == table.loopStart()) sb.append(label + "_loop:\n");
+				sb.append("  .word $" + hex4(table.ratios().get(i) & 0xffff) + "\n");
 			}
-			sb.append(label + "_end:\n\n");
+			// Two semitones cannot produce a ratio change of -50%.
+			sb.append("  .word $8000, " + label + "_loop\n\n");
 		}
 	}
 
@@ -2772,6 +2679,10 @@ public final class SIDScoreExporter {
 		}
 	}
 
+	private int noteTableBytes(SIDScoreIR.TimedScore score) {
+		return compress && score.voices().isEmpty() ? 0 : NOTE_FREQ_TABLE_BYTES;
+	}
+
 	private void appendNoteFreqTable(StringBuilder sb, SIDScoreIR.TimedScore score) {
 		sb.append("// MIDI note -> SID frequency table\n");
 		sb.append("note_freq_table:\n");
@@ -2794,7 +2705,7 @@ public final class SIDScoreExporter {
 	}
 
 	private Map<String, String> instrumentRoutines(SIDScoreIR.TimedScore score, int voice,
-			SIDScoreIR.InstrumentIR instrument, VibratoTable vibrato, int routes, VoiceFeatures features) {
+			SIDScoreIR.InstrumentIR instrument, VibratoTables tables, int routes, VoiceFeatures features) {
 		String label = "v" + voice;
 		Map<String, String> routines = new LinkedHashMap<>();
 		StringBuilder body = new StringBuilder();
@@ -2819,7 +2730,7 @@ public final class SIDScoreExporter {
 		}
 		body.setLength(0);
 		if (features.vibrato()) {
-			appendVibSeqUpdate(body, label, voice, vibrato);
+			appendVibratoReset(body, label, tables.get(instrument), instrument == null ? 0 : instrument.vibrato().delay());
 			routines.put("vibseq", body.toString());
 		}
 		body.setLength(0);
@@ -2833,7 +2744,7 @@ public final class SIDScoreExporter {
 	/** Share complete update/reset pairs within a voice. Identical code includes
 	 * identical resolved table labels, so different tables keep distinct targets. */
 	private void appendSwitchingInstruments(StringBuilder sb, SIDScoreIR.TimedScore score, int voice,
-			List<SIDScoreIR.InstrumentIR> profiles, VoiceFeatures features) {
+			List<SIDScoreIR.InstrumentIR> profiles, VoiceFeatures features, VibratoTables tables) {
 		String label = "v" + voice;
 		List<Map<String, String>> routines = new ArrayList<>();
 		boolean indexed = compress && profiles.size() <= 256;
@@ -2841,15 +2752,12 @@ public final class SIDScoreExporter {
 		List<StringBuilder> bodies = new ArrayList<>();
 		for (int i = 0; i < profiles.size(); i++) {
 			var instrument = profiles.get(i);
-			var vibrato = profileVibrato(score, score.voices().get(voice), instrument, i);
-			routines.add(instrumentRoutines(score, voice, instrument, vibrato,
+			routines.add(instrumentRoutines(score, voice, instrument, tables,
 					instrument.filterModeMask() != 0 ? 1 << (voice - 1) : 0, features));
 			var init = new InstrumentInit();
 			buildInstrumentInit(init, instrument, voice, false, indexed, features);
 			inits.add(init);
-			var body = new StringBuilder();
-			if (vibrato != null) appendVibratoTables(body, List.of(vibrato));
-			bodies.add(body);
+			bodies.add(new StringBuilder());
 		}
 
 		for (String routine : routines.getFirst().keySet()) {
@@ -2861,7 +2769,7 @@ public final class SIDScoreExporter {
 				continue;
 			}
 			owners.forEach((code, index) -> bodies.get(index).append(code));
-			for (String action : List.of("update", "reset")) {
+			for (String action : routine.equals("vibseq") ? List.of("reset") : List.of("update", "reset")) {
 				String name = label + "_" + routine + "_" + action;
 				sb.append(name + ":\n  jmp (" + name + "_vector)\n  .align 2 // Avoid indirect-JMP page wrap.\n" + name + "_vector:\n  .word 0\n");
 				for (int i = 0; i < profiles.size(); i++) {
@@ -2881,18 +2789,6 @@ public final class SIDScoreExporter {
 			else sb.append(inits.get(i).inline()).append("  rts\n");
 			sb.append(bodies.get(i)).append("}\n");
 		}
-	}
-
-	private VibratoTable profileVibrato(SIDScoreIR.TimedScore score, SIDScoreIR.TimedVoice voice,
-			SIDScoreIR.InstrumentIR instrument, int profile) {
-		int reference = voice.events().stream()
-				.filter(e -> e.type() == SIDScoreIR.TimedType.NOTE
-						&& e.instrument().orElse(voice.instrument()).equals(instrument))
-				.mapToInt(e -> clampMidi(e.pitchMidi().orElseThrow())).findFirst().orElse(-1);
-		if (!instrument.vibrato().active() || reference < 0) return null;
-		var v = instrument.vibrato();
-		return buildVibratoTable("v" + voice.index() + "_instrument_" + profile,
-				new VibratoKey(score.system(), reference, v.delay(), v.rate(), v.amp(), v.inc()));
 	}
 
 	private static final record VoiceData(List<Integer> compactBytes, List<Integer> rawBytes, boolean compactSupported,

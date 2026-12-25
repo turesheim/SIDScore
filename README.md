@@ -239,8 +239,12 @@ code and look up instrument settings by index. When smaller than the
 pattern stream, a dictionary shared across voices encodes each distinct
 event with a one-byte index. End and instrument commands have reserved
 indices. If the events would overlap those indices, the exporter keeps
-the pattern stream. Vibrato sequences with one update per frame can store
-just the signed pitch deltas after an initial delay.
+the pattern stream. Voices with matching vibrato rate, depth and ramp
+share one table of fractional frequency changes. Each voice tracks its
+own delay and phase. The player scales each change to the current note,
+including pitch sequence offsets. Empty voices retain the gate-off write
+and omit their event decoders. Tunes without music voices also omit the
+frequency table.
 
 A table duration includes the frame that loads the step. For example,
 `@1` advances on the next video frame. Gate and pitch entries use four
@@ -262,13 +266,19 @@ These are measured peaks, not a bound on arbitrary scores.
 
 | Score | System | Inline bytes | Optimized bytes | Saved | Inline peak cycles | Optimized peak cycles |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Ricochet | PAL | 18,762 | 6,546 | 12,216 | 4,079 | 2,581 |
+| Ricochet | PAL | 18,762 | 6,386 | 12,376 | 4,079 | 2,409 |
 | Forbidden Forest | NTSC | 10,461 | 5,171 | 5,290 | 1,648 | 1,025 |
-| Wizball | PAL | 6,185 | 2,018 | 4,167 | 1,065 | 832 |
+| Wizball | PAL | 6,185 | 1,839 | 4,346 | 1,065 | 722 |
 
-The ten-selection Ricochet PRG shrank from 58,199 to 22,870 bytes on
-disk. It loads through `$6154`. Its relocated selector and data occupy
-`$2E00` through `$8654` before page rounding. The load size excludes the
+Pitch-relative vibrato costs extra CPU when several voices bend at once.
+A separate 240-frame PAL test with three voices using `VIBRATO=0,16,64,0`
+peaked at 3,495 cycles, up from 1,636 with fixed frequency deltas.
+The shared scaler temporarily uses three stack bytes for its call and
+saved sign. It reuses the player's existing zero-page scratch space.
+
+The ten-selection Ricochet PRG shrank from 58,199 to 21,265 bytes on
+disk. It loads through `$5B0F`. Its relocated selector and data occupy
+`$2D00` through `$7F0F` before page rounding. The load size excludes the
 space reserved at runtime for the unpacked player. The selector keeps
 the existing CLI limitation for effect-only tunes described above.
 

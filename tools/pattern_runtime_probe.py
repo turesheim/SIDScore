@@ -1,5 +1,6 @@
 """Compare ordered SID writes frame by frame using actual assembled players."""
 from pathlib import Path
+import math
 import sys
 
 from module_runtime_probe import TracedMemory
@@ -65,6 +66,40 @@ def compare(directory, suffix, frames):
     print(suffix, 'bytes', sizes, 'peak cycles', peaks)
 
 
+def vibrato(directory, system):
+    data = (directory / 'vibrato.prg').read_bytes()
+    cpu = machine(data)
+    call(cpu, 0x0810)
+    clock = 985248 if system == 'PAL' else 1022727
+
+    def expected(midi):
+        hz = 440 * 2 ** ((max(0, min(127, midi)) - 69) / 12)
+        return min(65535, round(hz * 16777216 / clock))
+
+    for frame in range(96):
+        call(cpu, 0x081a)
+        for voice, note in enumerate((36, 84, (60, 72, 48)[frame // 8 % 3])):
+            tick = max(0, frame + 1 - (4 if voice == 1 else 0))
+            depth = min(64, tick * 16)
+            bend = math.sin(tick * math.pi / 8) * 2 * depth / 255
+            freq = word(cpu.mem, 0xd400 + voice * 7)
+            assert abs(freq - expected(note + bend)) <= 1, (system, frame, voice, freq, expected(note + bend))
+
+    # Exercise the assembled scaler at the MIDI floor and beyond SID saturation.
+    for note in range(128):
+        for bend in (-2, -0.125, 0, 0.125, 2):
+            ratio = round((2 ** (bend / 12) - 1) * 65536) & 65535
+            cpu.mem[0xfb:0xfd] = ratio.to_bytes(2, 'little')
+            cpu.init(word(data, len(data) - 2), ratio >> 8, 0, note * 2)
+            for _ in range(512):
+                if not cpu.step():
+                    break
+            else:
+                raise AssertionError('vibrato scaler stalled')
+            freq = cpu.a | cpu.x << 8
+            assert abs(freq - expected(note + bend)) <= 2, (note, bend, freq, expected(note + bend))
+
+
 def sweep(directory):
     cpu = machine((directory / 'sweep.prg').read_bytes())
     call(cpu, 0x0810)
@@ -120,6 +155,8 @@ if __name__ == '__main__':
     directory = Path(sys.argv[1])
     if sys.argv[2] == 'tables':
         tables(directory)
+    elif sys.argv[2] == 'vibrato':
+        vibrato(directory, sys.argv[3])
     elif sys.argv[2] == 'sweep':
         sweep(directory)
     elif sys.argv[2] == 'selector':
