@@ -801,7 +801,7 @@ VOICE <1|2|3> <instrument> :
 Rules:
 - Voice index MUST be 1, 2, or 3
 - `<instrument>` MUST reference a defined INSTR
-- The header instrument is the initial selection; `INSTR=<name>` changes it inside the voice body.
+- The header sets the initial instrument. Use `<name>` or `INSTR=<name>` to change it in the voice body.
 - `EFFECT` definitions do not define persistent voices; they define short-lived SID parameter timelines
 
 ## 7. Voice Body Syntax
@@ -813,10 +813,14 @@ A voice body is a **linear sequence of tokens** evaluated left-to-right.
 #### Instrument Selection
 
 ```
+<name>
 INSTR=<name>
 ```
 
-- `<name>` MUST reference a defined `INSTR`, including imported instruments.
+- Both forms MUST match a defined `INSTR` by exact, case-sensitive name, including
+  imported instruments and declarations later in the file. Unknown names are errors.
+- Only identifiers in voice bodies allow this shorthand. Notes, rests, hits and
+  other reserved tokens retain their existing meanings.
 - Selection is voice-local and consumes no musical time. It applies to the next note, rest, or hit
   and persists until another selection; octave, length, swing, and tempo are preserved.
 - Changes are allowed inside repeats and legato scopes. Selection persists after a scope closes,
@@ -834,7 +838,7 @@ Example:
 ```
 INSTR lead WAVE=PULSE ADSR=0,4,10,4 PW=$0800
 INSTR bass WAVE=SAW ADSR=2,3,8,5
-VOICE 1 lead: O4 L8 C E G INSTR=bass O2 C G INSTR=lead O4 E C
+VOICE 1 lead: O4 L8 C E G bass O2 C G INSTR=lead O4 E C
 ```
 
 #### Octave

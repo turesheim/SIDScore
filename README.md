@@ -98,12 +98,13 @@ TUNE 2 {
 Inline `TUNE` blocks share top-level instruments/tables. `IMPORT ... AS ...` and inline `TUNE` declarations also produce a selectable multi-tune player for CLI ASM/PRG export; SID export produces PSID subtunes.
 Subtune numbers (from `TUNE`, `IMPORT`, and optional `--stitch`) must be contiguous starting at `1`.
 
-Switch instruments within a voice with `INSTR=<name>`, for example:
+Switch instruments within a voice by typing the exact instrument name or
+`INSTR=<name>`. Both forms below use the same case-sensitive lookup.
 
 ```sidscore
 INSTR lead WAVE=PULSE ADSR=0,4,10,4 PW=$0800
 INSTR bass WAVE=SAW ADSR=2,3,8,5
-VOICE 1 lead: O4 C4 E4 INSTR=bass O2 C4 G4 INSTR=lead O4 G4
+VOICE 1 lead: O4 C4 E4 bass O2 C4 G4 INSTR=lead O4 G4
 ```
 
 The selection persists until changed and works inside repeats and legato scopes.
