@@ -247,6 +247,9 @@ public final class RealtimeAudioPlayer {
 			InstrumentProvider instruments = instrumentProvider;
 
 			FilterRuntime filter = new FilterRuntime(frameRate);
+			SIDScoreIR.FrameLoop loop = score.loop().orElse(null);
+			if (loop != null && loop.passes() == 0 && wavOut != null)
+				loop = new SIDScoreIR.FrameLoop(loop.start(), loop.end(), 1);
 			RuntimeVoice[] vr = new RuntimeVoice[3];
 			for (int i = 0; i < 3; i++) {
 				int voiceIndex = i + 1;
@@ -260,8 +263,10 @@ public final class RealtimeAudioPlayer {
 							filter, waveTables, instruments);
 				} else {
 					List<FrameEventCompiler.FrameEvent> events = FrameEventCompiler.compileVoice(tv, score);
-					primary = new VoiceRuntime(voiceIndex, instrument, events, sidClockHz, frameRate, score.tables(),
-							filter, waveTables, instruments);
+					VoiceRuntime music = new VoiceRuntime(voiceIndex, instrument, events, sidClockHz, frameRate,
+							score.tables(), filter, waveTables, instruments);
+					if (loop != null) music.setLoop(loop);
+					primary = music;
 				}
 				if (midiControlsVoice) {
 					RuntimeVoice midiRuntime = new MidiRuntime(voiceIndex, instrument, midiSource, sidClockHz,
@@ -428,6 +433,7 @@ public final class RealtimeAudioPlayer {
 						snapshots[i] = vr[i].snapshot(i + 1);
 					}
 					long frameIndex = (long) Math.floor(renderedSamples * frameRate / SAMPLE_RATE);
+					if (loop != null) frameIndex = loop.sourceFrame(frameIndex);
 					playbackListener.onBlock(new PlaybackBlock(blockIndex++, frameIndex, SAMPLE_RATE, snapshots, voiceBuf,
 							samplesWritten));
 				}
@@ -1352,6 +1358,16 @@ public final class RealtimeAudioPlayer {
 		private double lastEnvelopeLevel = 0.0;
 		private double lastOutputLevel = 0.0;
 
+		private int loopStart;
+		private int loopEnd = -1;
+		private int passesLeft;
+
+		private void setLoop(SIDScoreIR.FrameLoop loop) {
+			loopStart = FrameEventCompiler.eventIndex(events, loop.start());
+			loopEnd = FrameEventCompiler.eventIndex(events, loop.end());
+			passesLeft = loop.passes();
+		}
+
 		VoiceRuntime(int voiceIndex, SIDScoreIR.InstrumentIR instr, List<FrameEventCompiler.FrameEvent> events,
 				double sidClockHz, double frameRate, java.util.Map<String, SIDScoreIR.TableIR> tables,
 				FilterRuntime filter, SidWaveforms.TableSet waveTables, InstrumentProvider instrumentProvider) {
@@ -1390,6 +1406,12 @@ public final class RealtimeAudioPlayer {
 				return;
 			if (samplesLeft > 0)
 				return;
+			if (ev == loopEnd && passesLeft != 1) {
+				if (passesLeft > 1) passesLeft--;
+				ev = loopStart;
+				resetSidState();
+				loadInstrument(resolveInstrument(), sr, false);
+			}
 			if (ev >= events.size()) {
 				done = true;
 				resetSidState();

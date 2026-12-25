@@ -51,8 +51,8 @@ import java.util.stream.Collectors;
 
   private static final String DEFAULT_DRIVER = "sidscore";
   private static final String USAGE = "Usage: java SIDScoreCLI <file.sidscore> [--stitch <more.sidscore>]... "
-      + "[--wav <out.wav>] [--asm <out.asm>] [--prg <out.prg>] [--sid <out.sid>] [--tune <n>] "
-      + "[--driver <id>] [--list-drivers] "
+      + "[--wav <out.wav> [--loops <passes>]] [--asm <out.asm>] [--prg <out.prg>] [--sid <out.sid>] [--tune <n>] "
+      + "[--single-tune] [--driver <id>] [--list-drivers] "
       + "[--sid-model <6581|8580>] [--sid-waveforms <path>] [--midi] [--midi-device <index|name>] "
       + "[--midi-map <voice:channel,...>] [--list-midi-devices] [--no-play]\n"
       + "       java SIDScoreCLI --midi-probe [--midi-device <index|name>|--all] [--seconds <n>] "
@@ -96,6 +96,8 @@ import java.util.stream.Collectors;
     SidModel sidModel = SidModel.MOS6581;
     String driverId = DEFAULT_DRIVER;
     int selectedTune = 1;
+    boolean singleTune = false;
+    int loopPasses = 0;
     boolean noPlay = false;
     boolean midiEnabled = false;
     String midiDeviceSelector = null;
@@ -103,12 +105,20 @@ import java.util.stream.Collectors;
     List<Path> stitchInputs = new ArrayList<>();
     for (int i = 1; i < args.length; i++) {
       switch (args[i]) {
+        case "--single-tune" -> singleTune = true;
         case "--stitch" -> {
           if (i + 1 >= args.length) {
             System.err.println(USAGE);
             System.exit(2);
           }
           stitchInputs.add(Path.of(args[++i]));
+        }
+        case "--loops" -> {
+          loopPasses = ++i < args.length && args[i].matches("[0-9]{1,3}") ? Integer.parseInt(args[i]) : 0;
+          if (loopPasses < 1 || loopPasses > 255) {
+            System.err.println("--loops requires a pass count from 1 to 255");
+            System.exit(2);
+          }
         }
         case "--wav" -> {
           if (i + 1 >= args.length) {
@@ -222,6 +232,10 @@ import java.util.stream.Collectors;
       }
     }
 
+    if (singleTune && (!stitchInputs.isEmpty() || (sidOut == null && asmOut == null && prgOut == null))) {
+      System.err.println("--single-tune requires --sid, --asm or --prg and is incompatible with --stitch");
+      System.exit(2);
+    }
     if (!stitchInputs.isEmpty()) {
       if (sidOut == null) {
         System.err.println("--stitch requires --sid <out.sid>");
@@ -256,10 +270,10 @@ import java.util.stream.Collectors;
     SIDScoreIR.ScoreIR scoreIR = parsed.scoreIR();
     SIDScoreIR.TimedScore baseTimed = parsed.resolved().timedScore();
     SIDScoreIR.TimedScore timed = baseTimed;
-    boolean hasDeclaredSubtunes = !scoreIR.subtunes().isEmpty() || !scoreIR.songs().isEmpty() || !stitchInputs.isEmpty();
-    boolean wholeScoreProgramExport = hasDeclaredSubtunes
+    boolean bundle = !singleTune && (!scoreIR.subtunes().isEmpty() || !scoreIR.songs().isEmpty() || !stitchInputs.isEmpty());
+    boolean wholeScoreProgramExport = bundle
         && (prgOut != null || (asmOut != null && sidOut == null));
-    boolean sidBundleOnlySelection = selectedTune > 1 && sidOut != null && hasDeclaredSubtunes
+    boolean sidBundleOnlySelection = selectedTune > 1 && sidOut != null && bundle
         && !wholeScoreProgramExport && asmOut == null && wavOut == null && noPlay;
     if (selectedTune > 1 && !sidBundleOnlySelection && !wholeScoreProgramExport) {
       try {
@@ -270,6 +284,10 @@ import java.util.stream.Collectors;
         return;
       }
     }
+    if (loopPasses != 0 && (wavOut == null || timed.loop().isEmpty())) {
+      System.err.println("--loops requires --wav and a tune with a LOOP declaration");
+      System.exit(2);
+    }
     SidDriverBackend driver = driverRegistry.find(driverId).orElse(null);
     if (driver == null) {
       System.err.println("Unknown driver backend: " + driverId);
@@ -279,8 +297,7 @@ import java.util.stream.Collectors;
     }
     List<String> sidBundleSources = new ArrayList<>();
     List<SIDScoreIR.TimedScore> sidBundleTunes = new ArrayList<>();
-    if ((sidOut != null || wholeScoreProgramExport)
-        && (!scoreIR.subtunes().isEmpty() || !scoreIR.songs().isEmpty() || !stitchInputs.isEmpty())) {
+    if (bundle && (sidOut != null || wholeScoreProgramExport)) {
       Map<Integer, SIDScoreIR.TimedScore> inlineSongs = new TreeMap<>();
       for (var entry : scoreIR.songs().entrySet()) {
         int number = entry.getKey();
@@ -477,6 +494,11 @@ import java.util.stream.Collectors;
       System.out.println();
     }
 
+    if (loopPasses != 0) {
+      var loop = timed.loop().orElseThrow();
+      timed = timed.withLoop(new SIDScoreIR.FrameLoop(loop.start(), loop.end(), loopPasses));
+    }
+
 	// Play music (and optionally capture WAV)
 	if (noPlay) {
 		if (wavOut != null) {
@@ -671,7 +693,7 @@ import java.util.stream.Collectors;
         java.util.Collections.unmodifiableMap(effects),
         song.voices(),
         Map.of(),
-        Map.of());
+        Map.of(), song.loop());
   }
 
   private static void deleteRecursively(Path path) throws Exception {

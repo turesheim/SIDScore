@@ -149,6 +149,6 @@ public final class SIDScoreModuleExporter {
 				song.system().isPresent() ? song.system() : base.system(),
 				song.defaultSwing().orElse(base.defaultSwing()),
 				base.tables(), base.instruments(), java.util.Collections.unmodifiableMap(effects),
-				song.voices(), Map.of(), Map.of());
+				song.voices(), Map.of(), Map.of(), song.loop());
 	}
 }

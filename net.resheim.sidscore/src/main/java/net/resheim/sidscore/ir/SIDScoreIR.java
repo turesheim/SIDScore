@@ -297,6 +297,25 @@ public final class SIDScoreIR {
 		}
 	}
 
+	/** Bars are one-based and inclusive. Zero lastBar means the end of the music. */
+	public record LoopIR(int firstBar, int lastBar, int passes) {}
+
+	/** Half-open video frame interval. Zero passes means repeat until stopped. */
+	public record FrameLoop(int start, int end, int passes) {
+		public FrameLoop {
+			if (start < 0 || end <= start || passes < 0 || passes > 255)
+				throw new IllegalArgumentException("Invalid LOOP range or count");
+		}
+
+		public long sourceFrame(long frame) {
+			if (frame < end) return frame;
+			long length = end - start;
+			long jumps = (frame - start) / length;
+			if (passes != 0) jumps = Math.min(jumps, passes - 1);
+			return frame - jumps * length;
+		}
+	}
+
 	public static final record SongIR(Optional<String> title,
 			Optional<String> author,
 			Optional<String> released,
@@ -305,14 +324,35 @@ public final class SIDScoreIR {
 			Optional<VideoSystem> system,
 			Optional<SwingSetting> defaultSwing,
 			Map<String, EffectIR> effects,
-			Map<Integer, VoiceIR> voices) {
+			Map<Integer, VoiceIR> voices,
+			Optional<LoopIR> loop) {
+		public SongIR(Optional<String> title,
+				Optional<String> author,
+				Optional<String> released,
+				OptionalInt tempoBpm,
+				Optional<TimeSigIR> timeSig,
+				Optional<VideoSystem> system,
+				Optional<SwingSetting> defaultSwing,
+				Map<String, EffectIR> effects,
+				Map<Integer, VoiceIR> voices) {
+			this(title, author, released, tempoBpm, timeSig, system, defaultSwing, effects, voices, Optional.empty());
+		}
 	}
 
 	public static final record ScoreIR(Optional<String> title, Optional<String> author, Optional<String> released,
 			int tempoBpm, Optional<TimeSigIR> timeSig, Optional<VideoSystem> system, SwingSetting defaultSwing,
 			Map<String, TableIR> tables, Map<String, InstrumentIR> instruments, Map<String, EffectIR> effects,
 			Map<Integer, VoiceIR> voices,
-			Map<Integer, Path> subtunes, Map<Integer, SongIR> songs) {
+			Map<Integer, Path> subtunes, Map<Integer, SongIR> songs,
+			Optional<LoopIR> loop) {
+		public ScoreIR(Optional<String> title, Optional<String> author, Optional<String> released,
+				int tempoBpm, Optional<TimeSigIR> timeSig, Optional<VideoSystem> system, SwingSetting defaultSwing,
+				Map<String, TableIR> tables, Map<String, InstrumentIR> instruments, Map<String, EffectIR> effects,
+				Map<Integer, VoiceIR> voices,
+				Map<Integer, Path> subtunes, Map<Integer, SongIR> songs) {
+			this(title, author, released, tempoBpm, timeSig, system, defaultSwing, tables, instruments, effects,
+					voices, subtunes, songs, Optional.empty());
+		}
 	}
 
 	public sealed interface VoiceItemIR
@@ -397,7 +437,21 @@ public final class SIDScoreIR {
 	public static final record TimedScore(Optional<String> title, Optional<String> author, Optional<String> released,
 			int tempoBpm, int ticksPerWhole, SwingSetting defaultSwing, VideoSystem system,
 			Map<String, TableIR> tables, Map<String, EffectIR> effects, Map<Integer, TimedVoice> voices,
-			Map<Integer, Path> subtunes, List<TempoChangeIR> tempoChanges) {
+			Map<Integer, Path> subtunes, List<TempoChangeIR> tempoChanges,
+			Optional<FrameLoop> loop) {
+		public TimedScore(Optional<String> title, Optional<String> author, Optional<String> released,
+				int tempoBpm, int ticksPerWhole, SwingSetting defaultSwing, VideoSystem system,
+				Map<String, TableIR> tables, Map<String, EffectIR> effects, Map<Integer, TimedVoice> voices,
+				Map<Integer, Path> subtunes, List<TempoChangeIR> tempoChanges) {
+			this(title, author, released, tempoBpm, ticksPerWhole, defaultSwing, system, tables, effects,
+					voices, subtunes, tempoChanges, Optional.empty());
+		}
+
+		public TimedScore withLoop(FrameLoop value) {
+			return new TimedScore(title, author, released, tempoBpm, ticksPerWhole, defaultSwing, system,
+					tables, effects, voices, subtunes, tempoChanges, Optional.of(value));
+		}
+
 		public TimedScore {
 			tempoChanges = tempoChanges.stream().sorted(Comparator.comparingInt(TempoChangeIR::tick)).toList();
 			for (int i = 1; i < tempoChanges.size(); i++) {
@@ -505,6 +559,11 @@ public final class SIDScoreIR {
 			TimedScore ts = new TimedScore(score.title(), score.author(), score.released(), score.tempoBpm(),
 					DEFAULT_TICKS_PER_WHOLE, score.defaultSwing(), system, tables, score.effects(),
 					timedVoices, score.subtunes(), List.copyOf(tempoChanges.values()));
+			if (score.loop().isPresent()) {
+				FrameLoop loop = FrameEventCompiler.resolveLoop(ts, score.loop().get(),
+						score.timeSig().orElse(new TimeSigIR(4, 4)));
+				ts = ts.withLoop(loop);
+			}
 			return new Result(ts, diag);
 		}
 

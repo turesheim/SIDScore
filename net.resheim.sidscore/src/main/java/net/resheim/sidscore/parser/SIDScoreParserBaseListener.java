@@ -636,6 +636,18 @@ public class SIDScoreParserBaseListener implements SIDScoreParserListener {
 	 * <p>The default implementation does nothing.</p>
 	 */
 	@Override public void exitRepeat(SIDScoreParser.RepeatContext ctx) { }
+	/**
+	 * {@inheritDoc}
+	 *
+	 * <p>The default implementation does nothing.</p>
+	 */
+	@Override public void enterLoopStmt(SIDScoreParser.LoopStmtContext ctx) { }
+	/**
+	 * {@inheritDoc}
+	 *
+	 * <p>The default implementation does nothing.</p>
+	 */
+	@Override public void exitLoopStmt(SIDScoreParser.LoopStmtContext ctx) { }
 
 	/**
 	 * {@inheritDoc}

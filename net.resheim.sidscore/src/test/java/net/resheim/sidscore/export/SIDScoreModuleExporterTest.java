@@ -272,6 +272,43 @@ public class SIDScoreModuleExporterTest {
 		assertEquals(output, 0, process.waitFor());
 	}
 
+	@Test
+	public void moduleLoopsMusicWithoutRestartingEffects() throws Exception {
+		Path root = repositoryRoot();
+		Path directory = temporaryFolder.getRoot().toPath();
+		Path source = directory.resolve("loops.sidscore");
+		Files.writeString(source, """
+				TEMPO 120
+				TIME 1/4
+				LOOP FROM 2 TO 2 TIMES 3
+				INSTR lead WAVE=PULSE ADSR=0,2,10,1
+				INSTR flute WAVE=TRI ADSR=1,2,10,3
+				VOICE 1 lead: C4 INSTR=flute D4 INSTR=lead E4
+				VOICE 2 lead: G8
+				EFFECT Ping {
+				  VOICE 3 LENGTH 60 TICKS
+				  WAVE=SAW ADSR=0,2,10,1 PITCH=C5 GATE=ON
+				  GATE=OFF @58
+				}
+				TUNE 2 {
+				  LOOP FROM 2 TO 2
+				  VOICE 1 lead: L16 ( C D E F G A B > C < )x18
+				}
+				""");
+		String module = new SIDScoreModuleExporter().generate(source, "Score");
+		assertTrue(module.contains("compact semantic stream"));
+		Files.writeString(directory.resolve("score.asm"), module);
+		assembleHost(directory, root.resolve("net.resheim.sidscore/lib/KickAss.jar"), "loops", """
+				*=$3000 "API"
+				.word Score.init, Score.play
+				#import "score.asm"
+				""");
+		Process process = new ProcessBuilder("python3", root.resolve("tools/loop_runtime_probe.py").toString(),
+				directory.resolve("loops.prg").toString()).redirectErrorStream(true).start();
+		String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+		assertEquals(output, 0, process.waitFor());
+	}
+
 	private Path repositoryRoot() {
 		Path root = Path.of("").toAbsolutePath().normalize();
 		return Files.exists(root.resolve("examples/test.sidscore")) ? root : root.getParent();

@@ -117,6 +117,24 @@ its own changes. Use `C4 TEMPO 60 & C4` to change tempo partway through a held n
 The Mutopia MIDI importer preserves tempo changes with these inline markers and
 keeps repeated note attacks. Instruments are embedded in each generated score.
 
+Use `LOOP FOREVER` for a repeating title theme or `LOOP FROM 5` to play four
+introductory bars once. With `LOOP FROM 5 TO 12 TIMES 4`, the player performs
+bars 5–12 four times before continuing. Each tune can have its own loop.
+The C64 player stores one copy of the section. WAV export renders an endless
+loop once by default. To hear two passes with the transition between them, run
+
+```sh
+./play examples/games/Ricochet.sidscore --no-play --wav /tmp/ricochet.wav --loops 2
+```
+
+Use `--single-tune` with ASM, PRG or SID export to build just the selected music
+cue. This lets the Ricochet theme fit in a standalone SID even though bundling
+all nine tunes exceeds the player's memory budget.
+
+```sh
+./play examples/games/Ricochet.sidscore --tune 1 --single-tune --no-play --sid /tmp/Ricochet.sid
+```
+
 Regenerate the Beethoven examples from the local MIDI files:
 
 ```sh
@@ -243,7 +261,7 @@ Use `--midi`, `--midi-device`, and `--midi-map` with `--player-server` to start 
 
 ## SID Conversion Examples
 
-Game SID examples under `examples/games/` are generated with `tools/sid2sidscore.py` from the matching `.sid` files. Each `.sid` added there must have a generated `.sidscore` next to it.
+[Ricochet](examples/games/Ricochet.sidscore) is an original score with four music cues and nine callable effects. The other game examples under `examples/games/` are generated with `tools/sid2sidscore.py` from matching `.sid` files. Each `.sid` added there must have a generated `.sidscore` next to it.
 
 Regenerate all generated game `.sidscore` files when conversion logic, playback semantics, or SIDScore language behavior changes in a way that can affect output. With a matching local HVSC collection, convert a file using:
 

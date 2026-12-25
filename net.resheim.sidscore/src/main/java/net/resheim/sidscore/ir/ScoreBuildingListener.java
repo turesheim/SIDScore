@@ -72,6 +72,7 @@ public final class ScoreBuildingListener extends SIDScoreParserBaseListener {
 	private Optional<String> author = Optional.empty();
 	private Optional<String> released = Optional.empty();
 	private Integer tempoBpm = null;
+	private Optional<SIDScoreIR.LoopIR> loop = Optional.empty();
 	private Optional<SIDScoreIR.TimeSigIR> timeSig = Optional.empty();
 	private Optional<SIDScoreIR.VideoSystem> system = Optional.empty();
 	private SIDScoreIR.SwingSetting defaultSwing = new SIDScoreIR.SwingOff();
@@ -117,7 +118,7 @@ public final class ScoreBuildingListener extends SIDScoreParserBaseListener {
 		return new SIDScoreIR.ScoreIR(title, author, released, tempoBpm, timeSig, system, defaultSwing,
 				Collections.unmodifiableMap(tables), Collections.unmodifiableMap(instruments),
 				Collections.unmodifiableMap(effects), Collections.unmodifiableMap(voices), Collections.unmodifiableMap(subtunes),
-				Collections.unmodifiableMap(songs));
+				Collections.unmodifiableMap(songs), loop);
 	}
 
 	private void validateVoiceMap(Map<Integer, SIDScoreIR.VoiceIR> voiceMap, Integer songNumber) {
@@ -395,9 +396,33 @@ public final class ScoreBuildingListener extends SIDScoreParserBaseListener {
 				currentSong.system,
 				currentSong.defaultSwing,
 				Collections.unmodifiableMap(new LinkedHashMap<>(currentSong.effects)),
-				Collections.unmodifiableMap(new LinkedHashMap<>(currentSong.voices)));
+				Collections.unmodifiableMap(new LinkedHashMap<>(currentSong.voices)), currentSong.loop);
 		songs.put(currentSong.number, song);
 		currentSong = null;
+	}
+
+	@Override
+	public void exitLoopStmt(SIDScoreParser.LoopStmtContext ctx) {
+		if (importMode) return;
+		if ((currentSong == null ? loop : currentSong.loop).isPresent())
+			throw new ValidationException(posLine(ctx.getStart()), posCol(ctx.getStart()), "Duplicate LOOP");
+		try {
+			if (!ctx.kind.getText().equals(ctx.first == null ? "FOREVER" : "FROM")
+					|| (ctx.times != null && !ctx.times.getText().equals("TIMES")))
+				throw new IllegalArgumentException();
+			int first = ctx.first == null ? 1 : Integer.parseInt(ctx.first.getText());
+			int last = ctx.last == null ? 0 : Integer.parseInt(ctx.last.getText());
+			int passes = ctx.count == null ? 0 : Integer.parseInt(ctx.count.getText());
+			if (first < 1 || (ctx.last != null && last < first)
+					|| (ctx.count != null && (passes < 1 || passes > 255)))
+				throw new IllegalArgumentException();
+			var value = Optional.of(new SIDScoreIR.LoopIR(first, last, passes));
+			if (currentSong == null) loop = value;
+			else currentSong.loop = value;
+		} catch (IllegalArgumentException e) {
+			throw new ValidationException(posLine(ctx.getStart()), posCol(ctx.getStart()),
+					"Expected LOOP FOREVER or LOOP FROM first [TO last] [TIMES 1..255], with ascending bars from 1");
+		}
 	}
 
 	@Override
@@ -1344,6 +1369,7 @@ public final class ScoreBuildingListener extends SIDScoreParserBaseListener {
 		Optional<String> author = Optional.empty();
 		Optional<String> released = Optional.empty();
 		OptionalInt tempoBpm = OptionalInt.empty();
+		Optional<SIDScoreIR.LoopIR> loop = Optional.empty();
 		Optional<SIDScoreIR.TimeSigIR> timeSig = Optional.empty();
 		Optional<SIDScoreIR.VideoSystem> system = Optional.empty();
 		Optional<SIDScoreIR.SwingSetting> defaultSwing = Optional.empty();

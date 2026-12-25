@@ -111,8 +111,8 @@ TIME <numerator>/<denominator>
 ```
 
 - OPTIONAL
-- Informational only in v0.1
-- Does not affect timing or bar enforcement
+- Sets the bar length for tune loops. The default is 4/4.
+- Note durations are independent of the meter.
 
 ### 3.6 SYSTEM (PAL / NTSC)
 
@@ -156,6 +156,7 @@ TUNE <number> {
   [TIME ...]
   [SYSTEM ...]
   [SWING ...]
+  [LOOP ...]
   VOICE ...
   EFFECT ...
   ...
@@ -170,6 +171,26 @@ TUNE <number> {
 - A `TUNE` block MUST contain at least one `VOICE` or one inline `EFFECT`.
 - Inline `EFFECT` timelines in a `TUNE` start at that tune's frame 0 and play concurrently with `VOICE` timelines.
 - `IMPORT` is not allowed inside `TUNE` blocks.
+
+### 3.9 Tune loops
+
+Use at most one declaration per tune. The top-level declaration applies only to tune 1.
+Each inline or imported tune specifies its own loop. A tune without a loop plays once.
+
+- `LOOP FOREVER` repeats the entire musical timeline until stopped.
+- `LOOP FROM first [TO last] [TIMES count]` plays the introduction once. Bars are
+  one-based and inclusive. Omitting `TO` selects the remainder of the music, including
+  a partial final bar. An explicit last bar must fit inside the music.
+- `TIMES` counts total passes through the selected section, from 1 to 255. Playback
+  then continues through any remaining bars once. Omitting `TIMES` repeats indefinitely.
+- The meter must yield a whole number of ticks per bar. The player uses the tune's
+  tempo map and video system to align all voices at the same frame boundaries.
+  Short voices rest until the boundary. On a jump, notes sounding at the destination
+  start with a fresh attack and the instrument selected there.
+- Loops require at least one musical voice with positive duration. Effects run on
+  their own timeline and do not restart when the music jumps.
+- WAV rendering defaults to one pass for an endless loop. The CLI option
+  `--loops N` overrides the pass count for WAV rendering only.
 
 ## 4. Wavetable Format
 

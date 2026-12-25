@@ -100,6 +100,51 @@ public class InlineTempoTest {
 		assertEquals(1.5, new SIDScoreIR.Resolver().resolve(base).timedScore().durationSeconds(0, 96), 1e-9);
 	}
 
+	@Test
+	public void loopUsesTempoMapAndReturnsToTheOutroAfterTheLastPass() {
+		var score = resolve("TIME 1/4 LOOP FROM 2 TO 2 TIMES 3\n"
+				+ "VOICE 1 lead: C4 TEMPO 60 D4 E4\nVOICE 2 lead: G8");
+		var loop = score.loop().orElseThrow();
+		assertEquals(new SIDScoreIR.FrameLoop(25, 75, 3), loop);
+		assertEquals(25, loop.sourceFrame(75));
+		assertEquals(25, loop.sourceFrame(125));
+		assertEquals(75, loop.sourceFrame(175));
+		var shorter = FrameEventCompiler.compileVoice(score.voices().get(2), score);
+		assertEquals(0, shorter.get(FrameEventCompiler.eventIndex(shorter, loop.start())).ctrl());
+		assertEquals(75, shorter.stream().mapToInt(FrameEventCompiler.FrameEvent::frames).sum());
+	}
+
+	@Test
+	public void loopRejectsDuplicateOrEmptyRangesAndInvalidPassCounts() {
+		for (String declaration : List.of("LOOP FROM 0", "LOOP FROM 3 TO 1", "LOOP FOREVER LOOP FOREVER",
+				"LOOP FROM 1 TIMES 0", "LOOP FROM 1 TIMES 256")) {
+			assertThrows(ScoreBuildingListener.ValidationException.class,
+					() -> resolve(declaration + "\nVOICE 1 lead: C1"));
+		}
+		assertThrows(IllegalArgumentException.class, () -> resolve("LOOP FROM 2\nVOICE 1 lead: C1"));
+	}
+
+	@Test
+	public void endlessLoopRendersOnePassByDefaultAndDoesNotPropagateToSubtunes() throws Exception {
+		var base = parse("LOOP FOREVER VOICE 1 lead: C4\nTUNE 2 { VOICE 1 lead: E4 }");
+		assertEquals(java.util.Optional.empty(), base.songs().get(2).loop());
+		var score = new SIDScoreIR.Resolver().resolve(base).timedScore();
+		var loop = score.loop().orElseThrow();
+		assertEquals(0, loop.sourceFrame(25_000));
+		Path wav = java.nio.file.Files.createTempFile("sidscore-loop", ".wav");
+		try {
+			var player = new RealtimeAudioPlayer();
+			player.renderToWav(score, wav);
+			long once = java.nio.file.Files.size(wav);
+			player.renderToWav(score.withLoop(new SIDScoreIR.FrameLoop(0, loop.end(), 3)), wav);
+			// One 25-frame PAL pass is about 44 kB of mono PCM, plus release and buffer padding.
+			assertEquals(44_000, once, 4500);
+			assertEquals(88_000, java.nio.file.Files.size(wav) - once, 2000);
+		} finally {
+			java.nio.file.Files.deleteIfExists(wav);
+		}
+	}
+
 	private static SIDScoreIR.TimedScore resolve(String body) {
 		return new SIDScoreIR.Resolver().resolve(parse(body)).timedScore();
 	}

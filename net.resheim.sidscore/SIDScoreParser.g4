@@ -18,6 +18,7 @@ stmt
   | releasedStmt
   | tempoStmt
   | timeStmt
+  | loopStmt
   | systemStmt
   | importStmt
   | songBlock
@@ -70,6 +71,7 @@ songStmt
   | releasedStmt
   | tempoStmt
   | timeStmt
+  | loopStmt
   | systemStmt
   | swingStmt
   | effectStmt
@@ -346,3 +348,8 @@ repeat
   : LPAREN voiceItem* REPEAT_END
   ;
   
+
+// Contextual keywords keep existing instrument and table names valid.
+loopStmt
+  : LOOP kind=ID (first=INT (TO last=INT)? (times=ID count=INT)?)?
+  ;
