@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-25
+
 ### Added
 
 - Loop a tune or a range of bars in realtime playback and C64 exports. Use `--loops` to set the WAV pass count.
@@ -11,7 +13,7 @@
 
 ### Changed
 
-- Updated the language and server specifications for 0.8.0 and replaced the waveform diagrams with SVGs.
+- Documented tune loops and SRAP playback timing across loop boundaries. Replaced the waveform diagrams with SVGs.
 
 ## [0.8.0] - 2026-10-11
 
