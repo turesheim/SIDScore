@@ -65,6 +65,15 @@ def compare(directory, suffix, frames):
     print(suffix, 'bytes', sizes, 'peak cycles', peaks)
 
 
+def sweep(directory):
+    cpu = machine((directory / 'sweep.prg').read_bytes())
+    call(cpu, 0x0810)
+    for expected in [(16, 256), (4, 276), (4, 288), (4, 288)]:
+        call(cpu, 0x081a)
+        widths = word(cpu.mem, 0xd402), word(cpu.mem, 0xd409)
+        assert widths == expected, (widths, expected)
+
+
 def tables(directory):
     data = (directory / 'tables.prg').read_bytes()
     cpu = machine(data)
@@ -75,6 +84,7 @@ def tables(directory):
     for _ in range(6):
         call(cpu, 0x081a)
         sid = cpu.mem[0xd400:0xd419]
+        assert sid[23] == 0x21, sid[23]  # resonance 2, route voice 1
         snapshots.append((word(sid, 0), sid[4] & 0xf1, word(sid, 2), sid[21] | sid[22] << 3))
     freq, control, width, cutoff = zip(*snapshots)
     assert control == (0x21, 0x10, 0x10, 0x41, 0x41, 0x41), snapshots
@@ -110,6 +120,8 @@ if __name__ == '__main__':
     directory = Path(sys.argv[1])
     if sys.argv[2] == 'tables':
         tables(directory)
+    elif sys.argv[2] == 'sweep':
+        sweep(directory)
     elif sys.argv[2] == 'selector':
         selector(directory)
     else:

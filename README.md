@@ -226,6 +226,12 @@ base image, skipping unchanged bytes while unpacking the differences.
 The selector restores the memory configuration before starting each player.
 Use `--single-tune` if the bundle exceeds the load or relocation limits.
 
+Each voice includes only the modulation routines and state needed by its
+instruments, including those selected later in the tune. A pulse-width
+sweep holds the initial width for the attack frame, then advances once per
+frame and clamps at either limit. Instrument changes preserve resonance
+using a RAM copy of the write-only SID filter register.
+
 Instrument changes share identical update and reset routines on the same
 voice. Routines common to every instrument on a voice use direct calls.
 For voices with instrument changes, the exporter can share initialization
@@ -256,13 +262,13 @@ These are measured peaks, not a bound on arbitrary scores.
 
 | Score | System | Inline bytes | Optimized bytes | Saved | Inline peak cycles | Optimized peak cycles |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Ricochet | PAL | 18,762 | 7,919 | 10,843 | 4,079 | 3,834 |
-| Forbidden Forest | NTSC | 10,461 | 7,076 | 3,385 | 1,648 | 1,990 |
-| Wizball | PAL | 6,185 | 3,953 | 2,232 | 1,065 | 1,366 |
+| Ricochet | PAL | 18,762 | 6,546 | 12,216 | 4,079 | 2,581 |
+| Forbidden Forest | NTSC | 10,461 | 5,171 | 5,290 | 1,648 | 1,025 |
+| Wizball | PAL | 6,185 | 2,018 | 4,167 | 1,065 | 832 |
 
-The ten-selection Ricochet PRG shrank from 58,199 to 26,617 bytes on
-disk. It loads through `$6FF7`. Its relocated selector and data occupy
-`$3300` through `$99F7` before page rounding. The load size excludes the
+The ten-selection Ricochet PRG shrank from 58,199 to 22,870 bytes on
+disk. It loads through `$6154`. Its relocated selector and data occupy
+`$2E00` through `$8654` before page rounding. The load size excludes the
 space reserved at runtime for the unpacked player. The selector keeps
 the existing CLI limitation for effect-only tunes described above.
 

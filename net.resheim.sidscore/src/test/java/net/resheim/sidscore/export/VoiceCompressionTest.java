@@ -124,6 +124,28 @@ public class VoiceCompressionTest {
 		probe("7500", ".prg", ".sid");
 	}
 
+	@Test public void sweepsStartAtBaseAndClampWithoutWrapping() throws Exception {
+		Path dir = folder.getRoot().toPath();
+		for (String system : List.of("PAL", "NTSC")) {
+			var tune = fixture(system, """
+					INSTR down WAVE=PULSE ADSR=1,2,10,3 PW=$0010 PWMIN=$0004 PWMAX=$0400 PWSWEEP=-12
+					INSTR up WAVE=PULSE ADSR=1,2,10,3 PW=$0100 PWMIN=$0010 PWMAX=$0120 PWSWEEP=+20
+					VOICE 1 down: C1
+					VOICE 2 up: C1
+					VOICE 3 reed: C1
+					""");
+			var exporter = new SIDScoreExporter();
+			Path asm = dir.resolve("sweep.asm");
+			exporter.writeStandaloneAsm(tune, asm);
+			var text = Files.readString(asm);
+			assertTrue(text.contains("v1_pwm_update:"));
+			assertTrue(!text.contains("v3_pwm_update:") && !text.contains("v3_pw_cnt:"));
+			assertTrue(!text.contains("lda SID_RESFILT"));
+			exporter.assemble(asm, dir.resolve("sweep.prg"));
+			probe("sweep");
+		}
+	}
+
 	@Test public void instrumentTablesAdvanceOnTheSpecifiedFrame() throws Exception {
 		Path dir = folder.getRoot().toPath();
 		for (String system : List.of("PAL", "NTSC")) {
@@ -197,7 +219,10 @@ public class VoiceCompressionTest {
 
 	@Test public void tinyStreamsStayInline() throws Exception {
 		var tune = fixture("PAL", "VOICE 1 lead: @inner");
-		assertEquals(new SIDScoreExporter(false).toModuleAsm(tune, "Score"),
-				new SIDScoreExporter().toModuleAsm(tune, "Score"));
+		var full = new SIDScoreExporter(false).toModuleAsm(tune, "Score");
+		var specialized = new SIDScoreExporter().toModuleAsm(tune, "Score");
+		assertTrue(!specialized.contains("pattern_load:"));
+		assertEquals(full.substring(full.indexOf("v1_data:")), specialized.substring(specialized.indexOf("v1_data:")));
+		assertTrue(specialized.length() < full.length());
 	}
 }
