@@ -200,6 +200,55 @@ include a tune selector for multi-tune scores. Add `--single-tune` to export
 only tune `N` in any of these three formats. The default is tune 1.
 `--single-tune` and `--stitch` are mutually exclusive.
 
+### C64 memory and pattern compression
+
+ASM, PRG, PSID and callable modules share repeated runs of resolved voice
+events automatically. No source or protocol version change is needed. Nested
+patterns, repeats, timing and instrument choices resolve before matching.
+Calls cannot span a loop boundary, an instrument command or another call.
+The exporter compares raw and compact streams and budgets 90 bytes per tune
+for the shared decoder, including its state and the replaced player code.
+It keeps the inline player when sharing would not cover that cost.
+
+The generated player and its private data must stay together. A raw call
+uses zero duration, a target word and an event count (5 bytes). A compact
+call uses the otherwise invalid zero-length note opcode `$40`, a count and
+a target word (4 bytes). Each call plays 2–255 literal events. Three return
+words and three counters occupy 11 bytes including two padding bytes.
+Depth is one per voice, with no return address left on the CPU stack between
+frames. A decoder JSR temporarily uses two stack bytes. Zero-page use and
+the host init/play/effect API are unchanged.
+
+Multi-tune PRGs load at `$0801` below BASIC ROM. The startup stub at
+`$0810` moves the selector and packed images backwards above the largest
+player with ROM and I/O banked out. Similar images can reuse one complete
+base image, skipping unchanged bytes while unpacking the differences.
+The selector restores the memory configuration before starting each player.
+Use `--single-tune` if the bundle exceeds the load or relocation limits.
+
+#### Measured playback cost
+
+The following standalone PRG sizes exclude the two-byte load address.
+Cycles are the highest observed for one play call over 6,500 frames of
+tune 1 in the repository 6502 emulator, excluding the host IRQ and visuals.
+These are measured peaks, not a bound on arbitrary scores.
+
+| Score | System | Inline bytes | Optimized bytes | Saved | Inline peak cycles | Optimized peak cycles |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Ricochet | PAL | 18,762 | 16,529 | 2,233 | 4,079 | 4,226 |
+| Forbidden Forest | NTSC | 10,461 | 9,120 | 1,341 | 1,648 | 1,992 |
+| Wizball | PAL | 6,185 | 6,010 | 175 | 1,065 | 1,365 |
+
+The ten-selection Ricochet PRG shrank from 58,199 to 29,706 bytes on
+disk. It loads through `$7C08`. Its relocated selector and data occupy
+`$4A00` through `$BD08` before page rounding. The load size excludes the
+space reserved at runtime for the unpacked player. The selector keeps
+the existing CLI limitation for effect-only tunes described above.
+
+Run `mvn -f net.resheim.sidscore/pom.xml -Dtest=VoiceCompressionTest test`
+to compare ordered SID register writes per frame, exercise module effects
+and restarts, and verify reconstructed player images against standalone PRGs.
+
 ## Embed music and sound effects in a C64 program
 
 Use a relocatable module to play SIDScore music and trigger sound effects from a program that already manages its own frame IRQ. An effect can temporarily take over a SID voice; when it finishes, the music continues at its current position. Effects from every subtune share the same voice allocation and priority rules.
