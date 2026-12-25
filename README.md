@@ -125,8 +125,8 @@ the rest. With `LOOP FROM 5 TO 12 TIMES 4`, the player performs bars 5–12 four
 times in total, then continues into bar 13. The C64 player stores one copy of
 the section and rewinds all voices together. See [tune loops](SIDScore_Language_Specification.md#39-tune-loops).
 
-In [Ricochet](examples/games/Ricochet.sidscore), tunes 1 (title) and 4 (high
-score) loop until stopped. Tunes 2 (start) and 3 (game over) play once.
+In [Ricochet](examples/games/Ricochet.sidscore), tunes 1 (title), 4 (high
+score) and 10 (in-game music) loop until stopped. Tunes 2 (start) and 3 (game over) play once.
 Tunes 5–9 preview the nine sound effects. Press Ctrl+C to stop playback.
 
 WAV export renders an endless loop once by default. Use `--loops N` with
@@ -279,7 +279,7 @@ Use `--midi`, `--midi-device`, and `--midi-map` with `--player-server` to start 
 
 ## SID Conversion Examples
 
-[Ricochet](examples/games/Ricochet.sidscore) is an original score with four music cues and nine callable effects. The other game examples under `examples/games/` are generated with `tools/sid2sidscore.py` from matching `.sid` files. Each `.sid` added there must have a generated `.sidscore` next to it.
+[Ricochet](examples/games/Ricochet.sidscore) is an original score with five music cues and nine callable effects. The other game examples under `examples/games/` are generated with `tools/sid2sidscore.py` from matching `.sid` files. Each `.sid` added there must have a generated `.sidscore` next to it.
 
 Regenerate all generated game `.sidscore` files when conversion logic, playback semantics, or SIDScore language behavior changes in a way that can affect output. With a matching local HVSC collection, convert a file using:
 

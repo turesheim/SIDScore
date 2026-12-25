@@ -36,6 +36,9 @@ public final class SrapProtocol {
 	public static final int SCAN_MIDI_DEVICES = 0x17;
 	public static final int SET_MIDI_SETTINGS = 0x18;
 	public static final int EXPORT_SOURCE = 0x19;
+	public static final int CONTROL_EFFECT = 0x1a;
+	public static final int EFFECT_CATALOG = 0x2a;
+	public static final int EFFECT_STATE = 0x2b;
 
 	public static final int PLAYBACK_STATE = 0x20;
 	public static final int SCORE_MAP = 0x21;
@@ -59,7 +62,8 @@ public final class SrapProtocol {
 	public static final int CAP_MIDI_DEVICE_LIST = 1 << 6;
 	public static final int CAP_MIDI_STATE = 1 << 7;
 	public static final int CAP_EXPORT = 1 << 8;
-	public static final int CAP_ALL = CAP_SCORE_MAP | CAP_HIGHLIGHT_STATE | CAP_VOICE_STATE | CAP_SCOPE_BUCKETS
+	public static final int CAP_LIVE_EFFECTS = 1 << 9;
+	public static final int CAP_ALL = CAP_LIVE_EFFECTS | CAP_SCORE_MAP | CAP_HIGHLIGHT_STATE | CAP_VOICE_STATE | CAP_SCOPE_BUCKETS
 			| CAP_SCOPE_SAMPLES | CAP_INSTRUMENT_STATE | CAP_MIDI_DEVICE_LIST | CAP_MIDI_STATE | CAP_EXPORT;
 
 	public static final int STATE_IDLE = 0;

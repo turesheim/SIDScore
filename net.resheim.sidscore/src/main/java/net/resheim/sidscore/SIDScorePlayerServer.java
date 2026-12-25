@@ -8,6 +8,8 @@
  */
 package net.resheim.sidscore;
 
+import net.resheim.sidscore.ir.LiveEffects;
+
 import java.io.EOFException;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -103,6 +105,9 @@ public final class SIDScorePlayerServer {
 	private volatile long pendingMidiMonitorRestartRequestId = 0;
 	private volatile long currentScoreId = 0;
 	private volatile ScoreMapExporter.ScoreMap currentScoreMap = null;
+	private volatile LiveEffects liveEffects;
+	private int effectMode;
+	private Map<Integer, Map<String, SIDScoreIR.EffectIR>> effectGroups = Map.of();
 	private volatile LoadedScore currentLoadedScore = null;
 	private volatile ServerMidiSource sharedMidiSource = null;
 	private volatile List<MidiVoiceAssignment> sharedMidiSourceAssignments = List.of();
@@ -308,6 +313,7 @@ public final class SIDScorePlayerServer {
 
 	private void handleCommand(SrapProtocol.Frame frame) {
 		switch (frame.type()) {
+		case SrapProtocol.CONTROL_EFFECT -> handleEffect(frame.payload());
 		case SrapProtocol.PLAY -> handlePlay(frame.payload());
 		case SrapProtocol.PLAY_SOURCE -> handlePlaySource(frame.payload());
 		case SrapProtocol.PAUSE -> handlePause(frame.payload());
@@ -328,7 +334,7 @@ public final class SIDScorePlayerServer {
 		String sourceUri = in.str();
 		String sourcePathRaw = in.str();
 		int sidModelRaw = in.u8();
-		in.u8();
+		int mode = in.u8();
 		in.u8();
 		in.u8();
 		int tuneNumber = readOptionalTuneNumber(in);
@@ -349,7 +355,7 @@ public final class SIDScorePlayerServer {
 			enqueueError(requestId, SrapProtocol.ERR_FILE_NOT_FOUND, "Failed to read file: " + sourcePath, true);
 			return;
 		}
-		startPlayback(requestId, sourceUri, sourcePath, sourceText, sidModelRaw, tuneNumber);
+		startPlayback(requestId, sourceUri, sourcePath, sourceText, sidModelRaw, tuneNumber, mode);
 	}
 
 	private void handlePlaySource(byte[] payload) {
@@ -358,7 +364,7 @@ public final class SIDScorePlayerServer {
 		String sourceUri = in.str();
 		String sourcePathRaw = in.str();
 		int sidModelRaw = in.u8();
-		in.u8();
+		int mode = in.u8();
 		in.u8();
 		in.u8();
 		int sourceLength = (int) in.u32();
@@ -370,7 +376,7 @@ public final class SIDScorePlayerServer {
 					? "memory://sidscore/current.sidscore"
 					: sourcePath.toUri().toString();
 		}
-		startPlayback(requestId, sourceUri, sourcePath, sourceText, sidModelRaw, tuneNumber);
+		startPlayback(requestId, sourceUri, sourcePath, sourceText, sidModelRaw, tuneNumber, mode);
 	}
 
 	private void handleExportSource(byte[] payload) {
@@ -419,8 +425,11 @@ public final class SIDScorePlayerServer {
 	}
 
 	private void startPlayback(long requestId, String sourceUri, Path sourcePath, String sourceText, int sidModelRaw,
-			int tuneNumber) {
+			int tuneNumber, int mode) {
 		stopCurrent(0, false);
+		liveEffects = null;
+		effectMode = (clientCapabilities & SrapProtocol.CAP_LIVE_EFFECTS) != 0 && (mode == 1 || mode == 2) ? mode : 0;
+		effectGroups = new LinkedHashMap<>();
 		long scoreId = scoreIds.getAndIncrement();
 		currentScoreId = scoreId;
 		currentLoadedScore = null;
@@ -470,6 +479,12 @@ public final class SIDScorePlayerServer {
 			sendPlaybackState(requestId, SrapProtocol.STATE_ERROR, SrapProtocol.REASON_PARSE_ERROR, scoreId, 0, 0, true);
 			enqueueError(requestId, SrapProtocol.ERR_RESOLVE_ERROR, e.getMessage(), true);
 			return;
+		}
+		if (effectMode != 0) {
+			var score = parsed.scoreIR();
+			effectGroups.put(1, score.effects());
+			score.songs().forEach((number, song) -> effectGroups.put(number, song.effects()));
+			if (!effectGroups.containsKey(tuneNumber)) effectGroups.put(tuneNumber, loaded.timedScore().effects());
 		}
 		currentLoadedScore = loaded;
 		startResolvedPlayback(requestId, scoreId, loaded);
@@ -685,6 +700,41 @@ public final class SIDScorePlayerServer {
 		}
 	}
 
+	private void handleEffect(byte[] payload) {
+		var in = SrapProtocol.reader(payload);
+		long request = in.u32();
+		long id = in.u64();
+		int action = in.u8();
+		String name = in.str();
+		LiveEffects session = liveEffects;
+		if ((clientCapabilities & SrapProtocol.CAP_LIVE_EFFECTS) == 0 || id != currentScoreId
+				|| session == null || currentPlayer == null || currentMidiMonitor
+				|| action > 1 || in.remaining() != 0 || !session.submit(name, action == 1)) {
+			enqueueError(request, SrapProtocol.ERR_INVALID_STATE, "Invalid or stale effect request, or queue full", true);
+		}
+	}
+
+	private void configureEffects(long id, RealtimeAudioPlayer player, SIDScoreIR.TimedScore score) {
+		if (effectMode == 0) return;
+		Map<String, SIDScoreIR.EffectIR> catalog = new LinkedHashMap<>();
+		Map<String, Integer> sources = new LinkedHashMap<>();
+		effectGroups.forEach((tune, group) -> group.forEach((name, effect) -> {
+			catalog.put(name, effect);
+			sources.put(name, tune);
+		}));
+		var out = SrapProtocol.payload().u64(id).u32(catalog.size());
+		catalog.forEach((name, effect) -> {
+			out.u16(sources.get(name)).str(name).u8(effect.preferredVoice().orElse(0)).u32(effect.lengthTicks())
+					.u8(effect.priority()).str(effect.retriggerMode().name());
+		});
+		enqueue(SrapProtocol.EFFECT_CATALOG, out.toByteArray(), true);
+		if (catalog.isEmpty() && effectMode != 2) return;
+		liveEffects = new LiveEffects(catalog, effectMode == 2, score.voices().keySet(), (name, voice, state) ->
+				enqueue(SrapProtocol.EFFECT_STATE,
+						SrapProtocol.payload().u64(id).str(name).u8(voice).str(state).toByteArray(), true));
+		player.setLiveEffects(liveEffects);
+	}
+
 	private void startResolvedPlayback(long requestId, long scoreId, LoadedScore loaded) {
 		// Keep source selections so clearing a live override restores the current score instrument.
 		SIDScoreIR.TimedScore timed = loaded.timedScore();
@@ -705,6 +755,7 @@ public final class SIDScorePlayerServer {
 		}
 
 		RealtimeAudioPlayer player = new RealtimeAudioPlayer(loaded.sidModel());
+		configureEffects(scoreId, player, timed);
 		player.setInstrumentProvider(this::effectivePlaybackInstrument);
 		currentPlayer = player;
 		currentMidiMonitor = false;
@@ -1860,6 +1911,9 @@ public final class SIDScorePlayerServer {
 	private static String signalName(int type) {
 		return switch (type) {
 		case SrapProtocol.HELLO -> "HELLO";
+		case SrapProtocol.CONTROL_EFFECT -> "CONTROL_EFFECT";
+		case SrapProtocol.EFFECT_STATE -> "EFFECT_STATE";
+		case SrapProtocol.EFFECT_CATALOG -> "EFFECT_CATALOG";
 		case SrapProtocol.PLAY -> "PLAY";
 		case SrapProtocol.PAUSE -> "PAUSE";
 		case SrapProtocol.CONTINUE -> "CONTINUE";

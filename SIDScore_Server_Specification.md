@@ -118,6 +118,7 @@ Line and column positions are 1-based. Columns are UTF-16 code-unit columns so t
 0x17 SCAN_MIDI_DEVICES  client -> server
 0x18 SET_MIDI_SETTINGS  client -> server
 0x19 EXPORT_SOURCE      client -> server
+0x1a CONTROL_EFFECT     client -> server
 
 0x20 PLAYBACK_STATE     server -> client
 0x21 SCORE_MAP          server -> client
@@ -129,6 +130,8 @@ Line and column positions are 1-based. Columns are UTF-16 code-unit columns so t
 0x27 MIDI_DEVICE_LIST   server -> client
 0x28 MIDI_STATE         server -> client
 0x29 EXPORT_RESULT      server -> client
+0x2a EFFECT_CATALOG     server -> client
+0x2b EFFECT_STATE       server -> client
 
 0x7f ERROR              both directions
 ```
@@ -158,6 +161,7 @@ bit 5  wants INSTRUMENT_STATE
 bit 6  wants MIDI_DEVICE_LIST
 bit 7  wants MIDI_STATE
 bit 8  supports EXPORT_RESULT
+bit 9  supports live effects
 ```
 
 ### HELLO_ACK Payload
@@ -180,7 +184,8 @@ u32 requestId
 str sourceUri
 str sourcePath
 u8  sidModel          0=default, 1=6581, 2=8580
-u8  reserved[3]
+u8  effectMode        0=normal, 1=live effects, 2=effects only
+u8  reserved[2]
 u16 tuneNumber        optional, defaults to 1 when omitted
 ```
 
@@ -191,7 +196,7 @@ u16 tuneNumber        optional, defaults to 1 when omitted
 - omitted or `1`: play the main score.
 - `2..255`: play the matching inline `TUNE N { ... }` block or imported subtune declared with `IMPORT ... AS N`.
 
-The trailing `tuneNumber` field is optional for version 1 compatibility. Olde clients that end the payload after `reserved[3]` implicitly request tune `1`. If present, it MUST be the final field in the payload.
+The trailing `tuneNumber` field is optional for version 1 compatibility. Older clients that omit the tune number implicitly request tune `1`. If present, it MUST be the final field in the payload.
 
 On successful `PLAY`, the server parses and resolves the score, emits `PLAYBACK_STATE` with state `loading`, resets voice state to silence, emits `SCORE_MAP` if requested, emits `INSTRUMENT_STATE` if requested, resets voice state to silence again for clients that initialize visual state from the map, then starts playback and emits `PLAYBACK_STATE` with state `playing`.
 
@@ -208,7 +213,8 @@ u32 requestId
 str sourceUri
 str sourcePath
 u8  sidModel          0=default, 1=6581, 2=8580
-u8  reserved[3]
+u8  effectMode        0=normal, 1=live effects, 2=effects only
+u8  reserved[2]
 u32 sourceByteLength
 bytes[sourceByteLength] sourceUtf8
 u16 tuneNumber        optional, defaults to 1 when omitted
@@ -227,6 +233,51 @@ u16 tuneNumber        optional, defaults to 1 when omitted
 On successful `PLAY_SOURCE`, the server follows the same state sequence as `PLAY`: parse/resolve, emit `PLAYBACK_STATE` `loading`, emit `SCORE_MAP` if requested, emit `INSTRUMENT_STATE` if requested, start playback, and emit `PLAYBACK_STATE` `playing`.
 
 If another score is already playing, `PLAY_SOURCE` stops the current score and starts the sent source from the beginning.
+
+### Live effects
+
+Use a nonzero `effectMode` only when both peers advertise bit 9. The byte was
+previously reserved. Mode 1 starts the selected tune with its usual inline
+effects and respects its loop settings. Mode 2 keeps a silent session running
+until stopped and starts no effects automatically. Mode 0 retains legacy playback.
+
+The server sends one `EFFECT_CATALOG` per live score before playback starts.
+Effect names are unique in a file. A voice of zero in the catalog means ANY.
+
+```text
+u64 scoreId
+u32 count
+repeat count times:
+  u16 sourceTune
+  str name
+  u8  preferredVoice
+  u32 lengthTicks
+  u8  priority
+  str retriggerMode
+```
+
+Send `CONTROL_EFFECT` for the active score. An empty name with action 1 stops
+all effects. Invalid names, stale IDs and a full queue return an error carrying
+the request ID. The player processes commands in order at the next video frame.
+The music timeline continues while an effect owns a voice.
+
+```text
+u32 requestId
+u64 scoreId
+u8  action             0=trigger, 1=stop
+str name
+```
+
+`EFFECT_STATE` reports changes, including retriggers. An ignored trigger leaves
+the previous owner active. Voice zero means no voice was allocated. Discard
+all ownership on terminal playback states or a change of score ID.
+
+```text
+u64 scoreId
+str name
+u8  voice
+str state              active, ignored, rejected, preempted, completed, stopped
+```
 
 ### PAUSE Payload
 

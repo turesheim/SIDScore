@@ -200,6 +200,12 @@ public final class RealtimeAudioPlayer {
 		}
 	}
 
+	private LiveEffects liveEffects;
+
+	public void setLiveEffects(LiveEffects effects) {
+		this.liveEffects = effects;
+	}
+
 	public void stop() {
 		pauseRequested.set(false);
 		stopRequested.set(true);
@@ -253,7 +259,7 @@ public final class RealtimeAudioPlayer {
 			RuntimeVoice[] vr = new RuntimeVoice[3];
 			for (int i = 0; i < 3; i++) {
 				int voiceIndex = i + 1;
-				var tv = score.voices().get(i + 1);
+				var tv = liveEffects != null && liveEffects.solo ? null : score.voices().get(i + 1);
 				SIDScoreIR.InstrumentIR instrument = tv != null ? tv.instrument() : DEFAULT_MIDI_INSTR;
 				RuntimeVoice primary;
 				boolean midiControlsVoice = midiSource != null && midiSource.controlsVoice(voiceIndex);
@@ -276,7 +282,11 @@ public final class RealtimeAudioPlayer {
 					vr[i] = primary;
 				}
 			}
-			if (!score.effects().isEmpty()) {
+			LiveMixer mixer = liveEffects == null ? null : new LiveMixer(liveEffects, vr, sidClockHz, frameRate, filter);
+			if (mixer != null && !liveEffects.solo) {
+				mixer.initial = score.effects();
+			}
+			if (mixer == null && !score.effects().isEmpty()) {
 				Map<Integer, List<ScheduledEffect>> scheduledEffects = scheduleEffects(score.effects(), 0);
 				for (int i = 0; i < 3; i++) {
 					RuntimeVoice effectRuntime = new EffectRuntime(i + 1,
@@ -300,7 +310,7 @@ public final class RealtimeAudioPlayer {
 			int[] modIndex = new int[] { 2, 0, 1 };
 
 			int oversample = OVERSAMPLE_BASE;
-			if (instruments != null || effectsMayUseRing(score.effects())) {
+			if (instruments != null || effectsMayUseRing(liveEffects == null ? score.effects() : liveEffects.catalog)) {
 				oversample = Math.max(oversample, OVERSAMPLE_RING);
 			}
 			for (int i = 0; i < 3; i++) {
@@ -320,7 +330,7 @@ public final class RealtimeAudioPlayer {
 
 			boolean done;
 			do {
-				done = true;
+				done = mixer == null || !liveEffects.solo || !playAudio;
 				int samplesWritten = 0;
 				for (int s = 0; s < BUFFER_SAMPLES; s++) {
 					while (pauseRequested.get() && !stopRequested.get()) {
@@ -350,6 +360,10 @@ public final class RealtimeAudioPlayer {
 						voiceMix[2] = 0.0;
 					}
 					for (int os = 0; os < oversample; os++) {
+						if (mixer != null) {
+							mixer.prepare((float) srOS);
+							done &= liveEffects.active.isEmpty();
+						}
 						for (int v = 0; v < 3; v++) {
 							vr[v].prepareSample((float) srOS);
 						}
@@ -2115,6 +2129,57 @@ public final class RealtimeAudioPlayer {
 	}
 
 	// -------- Effect preview runtime --------
+	/** Keep the music running underneath each temporary voice owner. */
+	private final class LiveMixer {
+		private final LiveEffects session;
+		private final RuntimeVoice[] music;
+		private final RuntimeVoice[] output;
+		private final FilterRuntime filter;
+		private final double clock, rate;
+		private final Map<String, List<EffectRuntime.EffectFrameState>> frames = new LinkedHashMap<>();
+		private final EffectRuntime[] voices = new EffectRuntime[3];
+		private double untilFrame;
+		private Map<String, SIDScoreIR.EffectIR> initial = Map.of();
+
+		LiveMixer(LiveEffects session, RuntimeVoice[] output, double clock, double rate, FilterRuntime filter) {
+			this.session = session;
+			this.music = output.clone();
+			this.output = output;
+			this.clock = clock;
+			this.rate = rate;
+			this.filter = filter;
+			for (var effect : session.catalog.values()) {
+				frames.put(effect.name(), EffectRuntime.compileFrames(List.of(new ScheduledEffect(0, effect)), clock));
+			}
+		}
+
+		void prepare(float sr) {
+			if (untilFrame <= 0) {
+				untilFrame += sr / rate;
+				System.arraycopy(music, 0, output, 0, 3);
+				filter.clearOverrides();
+				session.advance();
+				if (!initial.isEmpty()) {
+					initial.values().forEach(session::trigger);
+					initial = Map.of();
+				}
+				for (var playing : session.active.values()) {
+					var frame = frames.get(playing.effect.name()).get(playing.tick);
+					filter.override(frame, sr);
+					if (playing.voice == 0) continue;
+					int i = playing.voice - 1;
+					if (playing.tick == 0) {
+						voices[i] = new EffectRuntime(i + 1, List.of(), clock, rate, filter, waveTables);
+					}
+					EffectRuntime voice = voices[i];
+					voice.applyLiveFrame(frame, sr);
+					output[i] = new SharedTimelineRuntimeVoice(music[i], voice);
+				}
+			}
+			untilFrame--;
+		}
+	}
+
 	static final class EffectRuntime implements RuntimeVoice {
 		private final List<EffectFrameState> frames;
 		private final double sidClockHz;
@@ -2178,7 +2243,7 @@ public final class RealtimeAudioPlayer {
 
 		@Override
 		public void prepareSample(float sr) {
-			if (done || samplesLeft > 0) {
+			if (done || frames.isEmpty() || samplesLeft > 0) {
 				return;
 			}
 			if (frameIndex >= frames.size()) {
@@ -2258,7 +2323,15 @@ public final class RealtimeAudioPlayer {
 					(float) clamp01(lastOutputLevel / Math.max(0.0001, MIX_GAIN)));
 		}
 
-		private void applyFrame(EffectFrameState frame, float sr) {
+		// LiveMixer owns the frame clock and applies global changes once per frame.
+		private void applyLiveFrame(EffectFrameState frame, float sr) {
+			done = false;
+			filterRouteMask = frame.filterRouteMask;
+			filterModeMask = frame.filterModeMask;
+			applyVoice(frame, sr);
+		}
+
+		private void applyVoice(EffectFrameState frame, float sr) {
 			ownsVoice = frame.ownsVoice;
 			if (frame.reset) {
 				osc.hardReset();
@@ -2284,6 +2357,11 @@ public final class RealtimeAudioPlayer {
 			osc.setWaveMask(activeWaveMask, OptionalInt.of(pw));
 			osc.setFreq(freqRegToHz(currentFreqReg, sidClockHz), sr);
 
+			active = frame.gate || currentFreqReg != 0 || env.isActive();
+		}
+
+		private void applyFrame(EffectFrameState frame, float sr) {
+			applyVoice(frame, sr);
 			if (frame.volume >= 0 && volume != frame.volume) {
 				volume = frame.volume;
 				filter.setVolume(volume);
@@ -2301,8 +2379,6 @@ public final class RealtimeAudioPlayer {
 					filter.activate(filterModeMask, filterCutoff, filterRes, null, sr);
 				}
 			}
-
-			active = frame.gate || currentFreqReg != 0 || env.isActive();
 		}
 
 		private void resetSidState() {
@@ -2480,7 +2556,7 @@ public final class RealtimeAudioPlayer {
 			return (reg & 0xFFFF) * sidClockHz / 16777216.0;
 		}
 
-		private static boolean effectControlsVoice(SIDScoreIR.EffectIR effect) {
+		static boolean effectControlsVoice(SIDScoreIR.EffectIR effect) {
 			for (SIDScoreIR.EffectStepIR step : effect.steps()) {
 				SIDScoreIR.EffectParameter parameter = null;
 				if (step instanceof SIDScoreIR.EffectAssignmentIR assignment) {
@@ -2627,7 +2703,27 @@ public final class RealtimeAudioPlayer {
 			this.routeMaskExplicit = true;
 		}
 
+		private int liveVolume = -1, liveRoute = -1;
+		private FilterRuntime liveFilter;
+		private boolean liveFiltering;
+
+		void clearOverrides() {
+			liveVolume = liveRoute = -1;
+			liveFiltering = false;
+		}
+
+		void override(EffectRuntime.EffectFrameState frame, float sr) {
+			if (frame.volume >= 0) liveVolume = frame.volume;
+			if (frame.filterRouteMask >= 0) liveRoute = frame.filterRouteMask;
+			if (frame.filterModeMask != 0) {
+				if (liveFilter == null) liveFilter = new FilterRuntime(frameRate);
+				liveFilter.activate(frame.filterModeMask, frame.filterCutoff, frame.filterRes, null, sr);
+				liveFiltering = true;
+			}
+		}
+
 		boolean routesVoice(int voiceIndex, boolean fallbackRoute) {
+			if (liveRoute >= 0) return (liveRoute & (1 << (voiceIndex - 1))) != 0;
 			if (!routeMaskExplicit) {
 				return fallbackRoute;
 			}
@@ -2642,10 +2738,14 @@ public final class RealtimeAudioPlayer {
 		}
 
 		double volumeScale() {
-			return volume / 15.0;
+			return (liveVolume >= 0 ? liveVolume : volume) / 15.0;
 		}
 
 		double apply(double input, float sr) {
+			if (liveFiltering) {
+				advanceSeq(sr);
+				return liveFilter.apply(input, sr);
+			}
 			if (modeMask == 0) {
 				return input;
 			}

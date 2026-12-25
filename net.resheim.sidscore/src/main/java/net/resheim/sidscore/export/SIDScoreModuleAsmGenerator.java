@@ -56,6 +56,14 @@ final class SIDScoreModuleAsmGenerator {
 			out.append("  rts\n");
 		}
 		out.append("sidscore_selected_tune:\n  .byte 1\nsidscore_music_sid:\n  .fill 25,0\nsidscore_effect_globals:\n  .fill 4,0\n");
+		// The allocator scans V3, V2, V1 by shifting the low bit out first.
+		out.append("sidscore_music_masks:\n  .byte 0");
+		for (var tune : tunes) {
+			int mask = 0;
+			for (int voice : tune.voices().keySet()) mask |= 1 << (3 - voice);
+			out.append(",").append(mask);
+		}
+		out.append("\n");
 		appendMusicWriters(out);
 		appendRestore(out, tunes.stream().anyMatch(tune -> !tune.effects().isEmpty()));
 		for (SIDScoreIR.EffectIR effect : tunes.get(0).effects().values()) {
