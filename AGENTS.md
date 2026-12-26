@@ -40,7 +40,7 @@
 
 - JUnit tests run as part of `mvn -f net.resheim.sidscore/pom.xml -q package`.
 - Local Maven test and package builds automatically run `ViceTimingTest` with Python 3, VICE `x64sc` and C64 ROMs. Set `SIDSCORE_X64SC` to the executable path if it is outside PATH.
-- Before reporting playback or exporter changes as verified, check the local timing result for Ricochet tunes 1 and 10. Each of the 2,000 writes per tune after the first must arrive within ±32 cycles of one PAL frame. Investigate deviations before changing the limit.
+- Before reporting playback or exporter changes as verified, check the local timing result for Ricochet tunes 1 and 10. For 2,000 frames per tune, each voice must stay within ±32 cycles of the PAL frame interval and the three final control writes must span at most 32 cycles. Investigate deviations before changing the limit.
 - Run just this check with `mvn -f net.resheim.sidscore/pom.xml -Dtest=ViceTimingTest test`. CI skips it. If VICE is unavailable, `-DskipViceTiming=true` lets other tests run. Report the skipped check explicitly.
 - Module export tests assemble with `net.resheim.sidscore/lib/KickAss.jar` and require `python3` to execute the generated 6502 code using the repository emulator.
 - SRAP server tests need permission to bind local loopback ports.

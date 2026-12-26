@@ -444,7 +444,8 @@ PAL raster lines and all three final controls land within 32 CPU cycles.
 
 The [local VICE timing test](tests/benchmark/README.md#local-vice-timing-regression)
 checks 2,000 frames each of tunes 1 and 10. It allows at most 32 cycles of
-deviation from a PAL frame between consecutive voice 1 control writes.
+deviation from a PAL frame between consecutive control writes on each
+voice. The three final control writes must land in order within 32 cycles.
 Local Maven builds run it automatically. GitHub Actions runs the CPU-only checks.
 
 A newly triggered effect closes the old gate before loading its envelope.

@@ -42,12 +42,14 @@ The test identifies the selector and final control stores in the PRG.
 If the generated instruction sequence changes, check the trace points.
 
 For tunes 1 and 10 the monitor verifies the tune selected and timestamps
-2,000 executions of the final voice 1 control store (`STA $D404`), including
-the loop restart. Each of the 1,999 consecutive intervals must be within
-**±32 cycles** of 19,656 PAL cycles (about ±32.5 microseconds). A single
-outlier, wrong selection or incomplete trace fails the command. VICE 3.10
-measured maximum absolute errors of 21 cycles for the intro and 14 for
-the game. The limit leaves 11 cycles above the larger observation.
+the final control writes to `$D404`, `$D40B` and `$D412` for 2,000 frames,
+including the loop restart. Each voice's 1,999 consecutive intervals must
+be within **±32 cycles** of 19,656 PAL cycles (about ±32.5 microseconds).
+Within each frame, voices 1, 2 and 3 must be written in order within
+**32 cycles** from first to last. A single outlier, wrong selection or
+incomplete trace fails the command. VICE 3.10 measured maximum absolute
+interval errors of 21 cycles for the intro and 14 for the game across
+all three voices. Both tunes had a maximum span of 28 cycles.
 
 These are emulated CPU timestamps. Host execution speed and audio buffering
 are outside the measurement. The local VICE run includes raster interrupts
