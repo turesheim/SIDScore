@@ -56,6 +56,81 @@ are outside the measurement. The local VICE run includes raster interrupts
 and VIC-II bus stalls. The workflow runs the separate CPU-only host test
 below, which measures write positions within a tick.
 
+## Local SRAP and reSIDfp audio comparison
+
+This optional diagnostic uses standalone reSIDfp. It leaves VICE, the Java
+runtime and exported players unchanged. Run from the repository root with
+Python 3, JDK 21, a C++17 compiler, pkg-config and libresidfp. The test
+prefers the local static build below, then searches pkg-config. For a
+comparison using VICE's reSID instead, pass `--vsid` or set `SIDSCORE_VSID`
+to the executable path. That route needs no C++ tools or libresidfp.
+
+To reproduce the reference build on macOS, install into the ignored
+`externals` directory. The build needs make and shasum.
+
+```sh
+(
+  set -e
+  prefix="$PWD/externals/libresidfp-1.3.1"
+  cd "$(mktemp -d)"
+  curl -fLO https://github.com/libsidplayfp/libresidfp/releases/download/v1.3.1/libresidfp-1.3.1.tar.gz
+  echo "f3d01914d67ce199757804b3427a2cd0a54566151bdd19e8062f9f558301c290  libresidfp-1.3.1.tar.gz" | shasum -a 256 -c -
+  tar -xzf libresidfp-1.3.1.tar.gz
+  cd libresidfp-1.3.1
+  ./configure --prefix="$prefix" --disable-shared --enable-static
+  make -j4
+  make install
+)
+```
+
+The script builds [render.cpp](render.cpp) in a temporary directory.
+The 6502 simulator traces writes from the exported PSID at instruction
+boundaries. It calls init once and play every 19,656 PAL cycles starting
+one frame later. This excludes VIC stalls and interrupts. Use the separate
+VICE timing test to measure actual frame jitter in the emulator.
+
+```sh
+mvn -f net.resheim.sidscore/pom.xml -q compile
+python3 tests/benchmark/audio_compare.py
+python3 tests/benchmark/audio_compare.py --ricochet --output /tmp/sidscore-audio
+```
+
+The first run plays [a calibration score](audio.sidscore) through both
+renderers for the 6581 and 8580. Use `--model 8580` to select one model.
+The second adds one loop each of Ricochet tunes 1 and 10. Supply a new
+output directory to retain the PSID, raw WAVs, VICE log (when applicable) and aligned
+`levels.csv` files. Each Ricochet directory also contains `comparison.wav`
+with eight seconds of SRAP, half a second of silence and the same passage
+through the reference renderer. The clips have matched RMS levels and 10 ms edge fades.
+The script uses WAV output directly and leaves the speakers idle.
+
+The comparison removes DC in 10 ms windows and finds a single offset by
+maximizing the correlation of the two RMS envelopes. The offset includes
+player startup. It is not a measure of note jitter. Correlation describes
+how closely volume changes track each other, regardless of absolute gain.
+It does not score timbre or perceived quality.
+
+The fixture uses A4 and a reference sawtooth with full sustain. Attack
+measures time to 90% of that reference. Decay measures time from the peak
+to within 10% above the held level. Release measures time from gate-off
+to 10% of the held level. Times have 10 ms resolution. The pulse ratio
+compares 25% and 50% duty cycles. Filter and noise levels use the same
+full saw reference. The fixture timings and measurement windows must be
+updated together.
+
+| PAL calibration, libresidfp 1.3.1 | SRAP | reSIDfp 6581 | reSIDfp 8580 |
+| --- | ---: | ---: | ---: |
+| A4 (Hz) | 440 | 439.4 | 440 |
+| Attack / decay / release (ms) | 90 / 30 / 90 | 90 / 30 / 110 | 90 / 30 / 90 |
+| Sustain 8 (%) | 53.4 | 50.5 | 53.5 |
+| Pulse ratio (%) | 86.4 | 86.4 | 86.4 |
+| Noise (%) | 93.9 | 94.6 | 94.6 |
+| Low-pass at `$0400`, resonance 2 (%) | 96.1 | 65.7 | 100.7 |
+
+A failed capture, silent reference, missing envelope crossing or A4 outside
+440 ±2 Hz fails the run. The other measurements are diagnostic. This test
+does not change SRAP, the exported player or the local Maven timing limit.
+
 ## Interactive check
 
 ```sh

@@ -15,9 +15,11 @@ public enum SidModel {
 	MOS6581,
 	MOS8580;
 
+	public static final SidModel DEFAULT = MOS8580;
+
 	public static SidModel parse(String raw) {
 		if (raw == null) {
-			return MOS6581;
+			return DEFAULT;
 		}
 		String v = raw.trim().toLowerCase();
 		return switch (v) {

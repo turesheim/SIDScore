@@ -80,6 +80,12 @@ public class SIDScorePlayerServerExportTest {
 					byte[] sid = Files.readAllBytes(file);
 					assertEquals(2, sid[15]);
 					assertEquals(2, sid[17]);
+					assertEquals(0x20, sid[119] & 0x30);
+					for (int model : new int[] {1, 2}) {
+						Path explicit = dir.resolve("model-" + model + ".sid");
+						assertExport(server, source, source.toUri().toString(), explicit, format, text, 2, model);
+						assertEquals(model << 4, Files.readAllBytes(explicit)[119] & 0x30);
+					}
 				} else if (format == 1 || format == 5) {
 					String asm = Files.readString(file);
 					assertTrue(asm.contains(".namespace Score"));
@@ -249,13 +255,18 @@ public class SIDScorePlayerServerExportTest {
 
 	private static void assertExport(ServerHarness server, Path sourcePath, String sourceUri, Path outputPath,
 			int format, String sourceText, int tune) throws Exception {
-		long requestId = 300 + format;
+		assertExport(server, sourcePath, sourceUri, outputPath, format, sourceText, tune, 0);
+	}
+
+	private static void assertExport(ServerHarness server, Path sourcePath, String sourceUri, Path outputPath,
+			int format, String sourceText, int tune, int model) throws Exception {
+		long requestId = 300 + format + 10 * model;
 		byte[] sourceBytes = sourceText.getBytes(StandardCharsets.UTF_8);
 		server.send(SrapProtocol.EXPORT_SOURCE, SrapProtocol.payload()
 				.u32(requestId)
 				.str(sourceUri)
 				.str(sourcePath.toString())
-				.u8(0)
+				.u8(model)
 				.u8(format)
 				.u8(0)
 				.u8(0)

@@ -92,7 +92,7 @@ public final class RealtimeAudioPlayer {
 	private volatile InstrumentProvider instrumentProvider = null;
 
 	public RealtimeAudioPlayer() {
-		this(SidModel.MOS6581, null);
+		this(SidModel.DEFAULT, null);
 	}
 
 	public RealtimeAudioPlayer(SidModel model) {
@@ -100,7 +100,7 @@ public final class RealtimeAudioPlayer {
 	}
 
 	public RealtimeAudioPlayer(SidModel model, Path waveformsPath) {
-		this.sidModel = model != null ? model : SidModel.MOS6581;
+		this.sidModel = model != null ? model : SidModel.DEFAULT;
 		this.waveTables = SidWaveforms.loadTables(this.sidModel, waveformsPath);
 	}
 
@@ -3227,7 +3227,6 @@ public final class RealtimeAudioPlayer {
 		};
 
 		private static final int[] RELEASE_POS = new int[256];
-		private static final int[] MEASURED_VOL = new int[256];
 		private static final int[] ATTACK_RATES = new int[16];
 		private static final int[] ATTACK_RATES_P = new int[16];
 		private static final int[] DECAY_RATES = new int[16];
@@ -3241,16 +3240,6 @@ public final class RealtimeAudioPlayer {
 					j++;
 				}
 				RELEASE_POS[i] = (j < RELEASE_TAB.length) ? j : RELEASE_TAB.length - 1;
-			}
-			for (int i = 0; i < 256; i++) {
-				double tmp = (293.0 * (1.0 - Math.exp(i / -130.0))) + 4.0;
-				int v = (i == 0) ? 0 : (int) Math.round(tmp);
-				if (v < 0) {
-					v = 0;
-				} else if (v > 255) {
-					v = 255;
-				}
-				MEASURED_VOL[i] = v;
 			}
 		}
 
@@ -3475,8 +3464,9 @@ public final class RealtimeAudioPlayer {
 		}
 
 		private double output() {
-			int v = MEASURED_VOL[Math.max(0, Math.min(255, enveVol))];
-			return v / 255.0;
+			// The counter already follows the decay/release curve. A second
+			// nonlinear gain curve would also boost quiet notes and sustain.
+			return enveVol / 255.0;
 		}
 
 		private static void ensureRates(float sr) {

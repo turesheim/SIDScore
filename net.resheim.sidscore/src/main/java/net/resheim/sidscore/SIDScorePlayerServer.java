@@ -424,6 +424,14 @@ public final class SIDScorePlayerServer {
 		return in.u16();
 	}
 
+	private static SidModel decodeSidModel(int id) {
+		return switch (id) {
+		case 1 -> SidModel.MOS6581;
+		case 2 -> SidModel.MOS8580;
+		default -> SidModel.DEFAULT;
+		};
+	}
+
 	private void startPlayback(long requestId, String sourceUri, Path sourcePath, String sourceText, int sidModelRaw,
 			int tuneNumber, int mode) {
 		stopCurrent(0, false);
@@ -460,10 +468,7 @@ public final class SIDScorePlayerServer {
 			return;
 		}
 
-		SidModel sidModel = switch (sidModelRaw) {
-		case 2 -> SidModel.MOS8580;
-		default -> SidModel.MOS6581;
-		};
+		SidModel sidModel = decodeSidModel(sidModelRaw);
 		LoadedScore loaded;
 		try {
 			loaded = selectTune(parsed, sourceUri, sourcePath, tuneNumber, sidModel);
@@ -506,10 +511,7 @@ public final class SIDScorePlayerServer {
 			return;
 		}
 
-		SidModel sidModel = switch (sidModelRaw) {
-		case 2 -> SidModel.MOS8580;
-		default -> SidModel.MOS6581;
-		};
+		SidModel sidModel = decodeSidModel(sidModelRaw);
 		if (format == ExportFormat.MODULE || (format != ExportFormat.WAV && hasDeclaredSubtunes(parsed.scoreIR()))) {
 			try {
 				writeWholeScoreProgramExport(parsed, format, outputPath, sidModel, tuneNumber);
@@ -1161,7 +1163,7 @@ public final class SIDScorePlayerServer {
 		SIDScoreIR.TimedScore timed = buildMidiMonitorScore();
 		logMidi("starting MIDI monitor scoreId=" + scoreId + "; " + midiStateDescription()
 				+ "; instruments=" + midiInstrumentDescription(timed));
-		SidModel sidModel = currentLoadedScore != null ? currentLoadedScore.sidModel() : SidModel.MOS6581;
+		SidModel sidModel = currentLoadedScore != null ? currentLoadedScore.sidModel() : SidModel.DEFAULT;
 		RealtimeAudioPlayer player = new RealtimeAudioPlayer(sidModel);
 		player.setInstrumentProvider(this::effectivePlaybackInstrument);
 		currentPlayer = player;

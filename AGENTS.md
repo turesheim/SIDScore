@@ -38,6 +38,7 @@
 
 ## Tests
 
+- For SRAP fidelity changes, compare both models with `python3 tests/benchmark/audio_compare.py --ricochet` after compiling. See tests/benchmark/README.md for the test-only reSIDfp setup.
 - JUnit tests run as part of `mvn -f net.resheim.sidscore/pom.xml -q package`.
 - Local Maven test and package builds automatically run `ViceTimingTest` with Python 3, VICE `x64sc` and C64 ROMs. Set `SIDSCORE_X64SC` to the executable path if it is outside PATH.
 - Before reporting playback or exporter changes as verified, check the local timing result for Ricochet tunes 1 and 10. For 2,000 frames per tune, each voice must stay within ±32 cycles of the PAL frame interval and the three final control writes must span at most 32 cycles. Investigate deviations before changing the limit.
