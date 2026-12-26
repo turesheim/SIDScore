@@ -1,4 +1,4 @@
-; demo_gateseq.sidscore
+; gateseq.sidscore
 ; Demonstrates gate sequencing (stutter) on a sustained note
 
 TEMPO 120

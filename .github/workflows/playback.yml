@@ -29,3 +29,5 @@ jobs:
           java -cp net.resheim.sidscore/bin/classes:net.resheim.sidscore/lib/antlr-runtime-4.13.1.jar \
             net.resheim.sidscore.SIDScoreCLI examples/games/Ricochet.sidscore --no-play --sid "$RUNNER_TEMP/ricochet.sid"
           python3 tools/player_profile.py "$RUNNER_TEMP/ricochet.sid" --frames 1620 --max-peak-percent 20
+      - name: Stress music and live effects in the synthetic PAL host
+        run: python3 tests/benchmark/run.py

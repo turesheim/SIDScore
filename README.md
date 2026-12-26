@@ -252,7 +252,13 @@ window is 2,520 cycles. Tune 10's observed peak leaves just 365 cycles
 for everything else in that window, before stalls.
 
 The profiler plays each selection as exported. It does not inject live
-effects over tune 10. To check a game's actual deadline, measure the whole
+effects over tune 10. Run `python3 tests/benchmark/run.py` for the
+[synthetic host benchmark](tests/benchmark/README.md), which includes
+trigger dispatch, voice contention and bursts at loop boundaries. The
+same burst measured 3,395 cycles at the in-game loop and 5,081 cycles
+at the title loop, exceeding 20% on the latter.
+
+To check a game's actual deadline, measure the whole
 IRQ with the display and sprites enabled, including calls to trigger effects
 and the frames when music regains a voice. Set the profiler threshold to
 suit that deadline. The 20% target applies to the Ricochet regression test.

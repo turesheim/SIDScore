@@ -1,4 +1,4 @@
-; seqs.sidscore
+; Compare held saw and triangle waves with a rotating waveform.
 
 TEMPO 120
 TIME 4/4
@@ -18,7 +18,7 @@ TABLE wave SAWWave {
 }
 
 TABLE wave TRIWave {
-  PULSE   HOLD
+  TRI   HOLD
 }
 
 INSTR saw WAVE=PULSE ADSR=8,2,10,4 PW=$0800 WAVESEQ=SAWWave
@@ -33,4 +33,7 @@ VOICE 2 tri:
   O4 L4
   R R R R R R R R
   C D E F G A B >C
-  
+
+VOICE 3 wave:
+  O4 L4
+  C D E F G A B >C
