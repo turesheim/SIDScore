@@ -1,6 +1,6 @@
 # SIDScore Player Server Specification
 
-Version: **0.9.0 (draft)**
+Version: **0.10.0 (draft)**
 
 ## 1. Purpose
 
