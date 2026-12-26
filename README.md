@@ -291,18 +291,37 @@ phrase. A decoder `JSR` temporarily uses two stack bytes.
 
 #### Shared players and event dictionaries
 
-A compatible multi-tune module uses one player for all tunes. Each
-physical voice has its own dictionary shared across tunes. Each tune
-selects a stream of one-byte event indices for each voice. A dictionary row stores duration, frequency,
-control and base note once. Rows take five bytes if every duration in
-that dictionary fits in one byte, otherwise six. The end marker and
-instrument switches also need indices, so the number of available rows
-depends on the instruments used.
+A multi-tune module packages two or more selectable tunes behind one
+`init` and `play` interface. When the tunes can share a player, selecting
+a tune changes which event streams the player reads. The module stores
+the playback code and voice state only once.
 
-Sharing requires matching video systems and tables, enough free indices,
-and either no loop or an infinite loop from the start. Incompatible tunes
-in a callable module use separate music engines. The host still uses
-the same `init`, `play` and effect entry points.
+The exporter checks the entire set of tunes automatically. To share one
+music player, the module must meet all of these conditions.
+
+- At least one tune contains music. Effect-only selections can share the
+  module with music.
+- All tunes use the same video system (PAL or NTSC) and the same set of
+  table names and definitions. Tempos and instrument choices can differ.
+- Each tune plays once or loops indefinitely from the beginning. Each
+  declared voice in a looping tune must have events before the loop ends.
+- For each physical SID voice, the combined event dictionary and instrument
+  commands must fit in one-byte indices. A voice can have at most 256
+  instrument profiles, including a silent profile for missing parts.
+
+For example, a title theme with `LOOP FOREVER` and a start cue that plays
+once can share a player. Changing the theme to `LOOP FROM 5` introduces
+a one-time intro. If any tune fails a check, the callable module uses
+separate music players for the set. The host still calls the same
+`init`, `play` and effect entry points.
+
+Each voice has its own dictionary shared across tunes. A tune's stream
+uses one byte to select a row containing duration, frequency, control and
+base note. Rows take five bytes if all durations in the dictionary fit in
+one byte, otherwise six. With no instrument changes, the end marker leaves
+room for 255 distinct rows. Instrument switches reserve additional indices.
+Repeating an existing event uses another index in the stream without adding
+a dictionary row.
 
 #### Instrument and effect data
 
@@ -341,8 +360,8 @@ whole set so the player can advance each effect by a fixed number of bytes.
 | 7 | Every frame writes a voice and leaves global registers alone | Frequency, pulse width, control and both ADSR bytes |
 | 5 | Same as above, with a constant envelope per effect and enough frames to save space | Frequency, pulse width and control, with ADSR in two indexed tables |
 
-Ricochet's nine effects span 140 frames. The full format used 140 × 14 =
-1,960 bytes. The five-byte format uses 700 bytes plus two ten-byte tables
+Ricochet's nine effects span 140 frames. At five bytes per frame, they
+use 700 bytes plus two ten-byte tables
 (including index zero), or **720 bytes**. One playback loop processes
 active effects in declaration order.
 
@@ -354,8 +373,9 @@ or unpacking code. PSID loads the module with a nine-byte adapter at
 `$1000` that converts the zero-based init index to a one-based selection.
 PSID hosts call play at `$1006`. Both wrappers must fit below `$A000`.
 
-The built-in driver uses a resident module for compatible music banks
-and for multi-tune scores with effects within the module limits below.
+The built-in driver uses a resident module when the tunes can
+[share a player](#shared-players-and-event-dictionaries) or when a
+multi-tune score includes effects within the module limits below.
 Music-only scores that cannot share a bank and external drivers retain
 the separate-image path. Its PRG selector relocates packed data above
 the largest unpacked player. Use `--single-tune` to export one music part.
@@ -367,26 +387,25 @@ ASM include and choose its location in your own memory map.
 
 #### Measured playback cost
 
-The following standalone PRG sizes exclude the two-byte load address.
-The baseline uses the original inline player and fixed-address layout.
-Cycles are the highest observed for one play call over 6,500 frames of
-tune 1 in the repository 6502 emulator, excluding the host IRQ and visuals.
-These are measured peaks, not a bound on arbitrary scores.
+These measurements cover **single-tune standalone PRGs**. RAM excludes
+the two-byte load address. Peak cycles are the highest observed for one
+`play` call over 6,500 frames of tune 1 in the repository's 6502 emulator,
+excluding the host IRQ and visuals.
 
-| Score | System | Inline bytes | Optimized bytes | Saved | Inline peak cycles | Optimized peak cycles |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Ricochet | PAL | 18,762 | 6,020 | 12,742 | 4,079 | 2,319 |
-| Forbidden Forest | NTSC | 10,461 | 5,135 | 5,326 | 1,648 | 1,031 |
-| Wizball | PAL | 6,185 | 1,845 | 4,340 | 1,065 | 739 |
+| Score | System | Loaded bytes | Peak cycles |
+| --- | --- | ---: | ---: |
+| Ricochet | PAL | 6,020 | 2,319 |
+| Forbidden Forest | NTSC | 5,135 | 1,031 |
+| Wizball | PAL | 1,845 | 739 |
 
 Pitch-relative vibrato costs extra CPU when several voices bend at once.
 A separate 240-frame PAL test with three voices using `VIBRATO=0,16,64,0`
-peaked at 3,495 cycles, up from 1,636 with fixed frequency deltas.
+peaked at 3,495 cycles.
 The shared scaler temporarily uses three stack bytes for its call and
 saved sign. It reuses the player's existing zero-page scratch space.
 
-The ten-selection Ricochet PRG occupies 10,762 bytes on disk and
-10,760 bytes in RAM (`$0801–$3208`), down from 27,243 bytes in RAM.
+The **ten-selection Ricochet PRG** occupies 10,762 bytes on disk and
+10,760 bytes in RAM (`$0801–$3208`).
 The PSID file occupies 10,117 bytes and loads 9,991 bytes at
 `$1000–$3706`. Alignment of indirect jump vectors can change the module
 size by one byte depending on placement.
