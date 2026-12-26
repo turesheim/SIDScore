@@ -21,19 +21,23 @@ final class SIDScoreEffectAsmGenerator {
 
 	private SIDScoreEffectAsmGenerator() {}
 
-	static void append(StringBuilder out, List<SIDScoreIR.EffectIR> effects,
-			List<SIDScoreIR.VideoSystem> systems) {
+	/** Returns true if no effect can override global SID registers. */
+	static boolean append(StringBuilder out, List<SIDScoreIR.EffectIR> effects,
+			List<SIDScoreIR.VideoSystem> systems, boolean specialize) {
 		if (effects.size() > 255) throw new IllegalArgumentException("Module supports at most 255 effects in total");
 		out.append("\n// On-demand SIDScore effects. Call effect_<name>, then play each video frame.\n");
 		out.append("effects_clear:\n");
-		if (effects.isEmpty()) {
-			out.append("  lda #0\n  sta sfx_shadow417\n  lda #$0f\n  sta sfx_shadow418\n  rts\n");
-			out.append("effects_start:\n  rts\n\neffects_play:\n  rts\n");
-			out.append("sfx_owner:\n  .byte 0,0,0,0\n");
-			out.append("sfx_shadow417:\n  .byte 0\nsfx_shadow418:\n  .byte $0f\n");
-			return;
-		}
-		out.append("  lda #0\n  sta sfx_shadow417\n  lda #$0f\n  sta sfx_shadow418\n");
+		// A voice-only bank needs no global masks or per-frame presence flags.
+		// Delayed voice starts must retain their silent prefix in the full format.
+		List<List<Frame>> timelines = new ArrayList<>();
+		for (int i = 0; i < effects.size(); i++) timelines.add(compile(effects.get(i), systems.get(i)));
+		boolean voicesOnly = specialize && timelines.stream().flatMap(List::stream)
+				.allMatch(f -> f.voiceTouched && !f.cutoffTouched && f.mask417 == 0 && f.mask418 == 0);
+		boolean fixedEnvelope = voicesOnly && timelines.stream().mapToInt(List::size).sum() > effects.size() + 1
+				&& timelines.stream().allMatch(frames -> frames.stream()
+				.allMatch(f -> f.ad() == frames.getFirst().ad() && f.sr() == frames.getFirst().sr()));
+		int stride = fixedEnvelope ? 5 : voicesOnly ? 7 : FRAME_BYTES;
+		if (!voicesOnly) out.append("  lda #0\n  sta sfx_shadow417\n  lda #$0f\n  sta sfx_shadow418\n");
 		out.append("  lda #0\n  ldx #").append(effects.size()).append("\n");
 		out.append("sfx_clear_effect_loop:\n  sta sfx_voice,x\n  sta sfx_ptr_lo,x\n  sta sfx_ptr_hi,x\n");
 		out.append("  dex\n  bne sfx_clear_effect_loop\n");
@@ -42,9 +46,12 @@ final class SIDScoreEffectAsmGenerator {
 		out.append("effects_start:\n");
 		for (SIDScoreIR.EffectIR effect : effects) out.append("  jsr effect_").append(effect.name()).append("\n");
 		out.append("  rts\n\n");
-		out.append("effects_play:\n  lda TMP_PTR\n  sta sfx_saved_ptr\n  lda TMP_PTR+1\n  sta sfx_saved_ptr+1\n");
-		for (int id = 1; id <= effects.size(); id++) out.append("  jsr sfx_play_").append(id).append("\n");
-		out.append("  lda sfx_saved_ptr\n  sta TMP_PTR\n  lda sfx_saved_ptr+1\n  sta TMP_PTR+1\n  rts\n\n");
+		out.append("effects_play:\n");
+		if (voicesOnly) {
+			out.append("  lda sfx_owner+1\n  ora sfx_owner+2\n  ora sfx_owner+3\n  bne sfx_active\n  rts\nsfx_active:\n");
+		}
+		out.append("  lda TMP_PTR\n  sta sfx_saved_ptr\n  lda TMP_PTR+1\n  sta sfx_saved_ptr+1\n");
+		appendPlaybackLoop(out, effects.size(), stride);
 
 		for (int id = 1; id <= effects.size(); id++) {
 			SIDScoreIR.EffectIR effect = effects.get(id - 1);
@@ -69,38 +76,33 @@ final class SIDScoreEffectAsmGenerator {
 				out.append("  lda #").append(effect.retriggerMode() == SIDScoreIR.EffectRetriggerMode.STEAL ? 1 : 0)
 						.append("\n  sta sfx_request_steal\n  jmp sfx_trigger\n\n");
 			}
-			out.append("sfx_play_").append(id).append(":\n  lda sfx_voice+").append(id)
-					.append("\n  beq sfx_play_done_").append(id).append("\n  sta sfx_work_voice\n");
-			out.append("  lda sfx_ptr_hi+").append(id).append("\n  cmp #>sfx_end_").append(id)
-					.append("\n  bne sfx_play_apply_").append(id).append("\n");
-			out.append("  lda sfx_ptr_lo+").append(id).append("\n  cmp #<sfx_end_").append(id)
-					.append("\n  bne sfx_play_apply_").append(id).append("\n");
-			out.append("  lda #0\n  sta sfx_voice+").append(id).append("\n");
-			if (controlsVoice(effect)) {
-				out.append("  ldx sfx_work_voice\n  sta sfx_owner,x\n  jsr sidscore_restore_voice\n");
-			}
-			out.append("  jmp sfx_play_done_").append(id).append("\n");
-			out.append("sfx_play_apply_").append(id).append(":\n");
-			out.append("  lda sfx_ptr_lo+").append(id).append("\n  sta TMP_PTR\n");
-			out.append("  lda sfx_ptr_hi+").append(id).append("\n  sta TMP_PTR+1\n  jsr sfx_apply\n");
-			out.append("  clc\n  lda sfx_ptr_lo+").append(id).append("\n  adc #").append(FRAME_BYTES)
-					.append("\n  sta sfx_ptr_lo+").append(id).append("\n  lda sfx_ptr_hi+").append(id)
-					.append("\n  adc #0\n  sta sfx_ptr_hi+").append(id).append("\n");
-			out.append("sfx_play_done_").append(id).append(":\n  rts\n\n");
 		}
 
 		appendTriggerRuntime(out);
-		appendApplyRuntime(out);
-		appendState(out, effects);
+		appendApplyRuntime(out, voicesOnly, fixedEnvelope);
+		appendState(out, effects, voicesOnly);
+		out.append("sfx_payload:\n");
+		if (fixedEnvelope) {
+			out.append("sfx_ad: .byte 0");
+			for (var frames : timelines) out.append(",").append(frames.getFirst().ad());
+			out.append("\nsfx_sr: .byte 0");
+			for (var frames : timelines) out.append(",").append(frames.getFirst().sr());
+			out.append("\n");
+		}
 		for (int id = 1; id <= effects.size(); id++) {
-			SIDScoreIR.EffectIR effect = effects.get(id - 1);
-			List<Frame> frames = compile(effect, systems.get(id - 1));
+			List<Frame> frames = timelines.get(id - 1);
 			out.append("sfx_data_").append(id).append(":\n");
 			for (Frame frame : frames) {
 				out.append("  .byte ").append(byteHex(frame.freq)).append(',').append(byteHex(frame.freq >> 8))
 						.append(',').append(byteHex(frame.pw)).append(',').append(byteHex(frame.pw >> 8))
-						.append(',').append(byteHex(frame.ctrl())).append(',').append(byteHex(frame.ad()))
-						.append(',').append(byteHex(frame.sr())).append(',').append(byteHex(frame.cutoff & 7))
+						.append(',').append(byteHex(frame.ctrl()));
+				if (!fixedEnvelope) out.append(',').append(byteHex(frame.ad()))
+						.append(',').append(byteHex(frame.sr()));
+				if (voicesOnly) {
+					out.append("\n");
+					continue;
+				}
+				out.append(',').append(byteHex(frame.cutoff & 7))
 						.append(',').append(byteHex(frame.cutoff >> 3)).append(',').append(byteHex(frame.mask417))
 						.append(',').append(byteHex(frame.value417)).append(',').append(byteHex(frame.mask418))
 						.append(',').append(byteHex(frame.value418)).append(',')
@@ -109,6 +111,64 @@ final class SIDScoreEffectAsmGenerator {
 			}
 			out.append("sfx_end_").append(id).append(":\n");
 		}
+		return voicesOnly;
+	}
+
+	/** Process effects in declaration order, including global-only effects
+	 * whose placeholder voice must never release another effect's owner. */
+	private static void appendPlaybackLoop(StringBuilder out, int count, int stride) {
+		out.append("""
+				  ldx #1
+				sfx_next:
+				  lda sfx_voice,x
+				  beq sfx_advance
+				  stx sfx_current
+				  sta sfx_work_voice
+				  lda sfx_ptr_hi,x
+				  sta TMP_PTR+1
+				  cmp sfx_end_hi,x
+				  bne sfx_frame
+				  lda sfx_ptr_lo,x
+				  cmp sfx_end_lo,x
+				  bne sfx_frame
+				  lda #0
+				  sta sfx_voice,x
+				  ldy sfx_work_voice
+				  txa
+				  cmp sfx_owner,y
+				  bne sfx_advance
+				  lda #0
+				  sta sfx_owner,y
+				  jsr sidscore_restore_voice
+				  ldx sfx_current
+				  jmp sfx_advance
+				sfx_frame:
+				  lda sfx_ptr_lo,x
+				  sta TMP_PTR
+				  jsr sfx_apply
+				  ldx sfx_current
+				  clc
+				  lda TMP_PTR
+				  adc #%d
+				  sta sfx_ptr_lo,x
+				  bcc sfx_advance
+				  inc sfx_ptr_hi,x
+				sfx_advance:
+				  inx
+				  cpx #%d
+				  bne sfx_next
+				  lda sfx_saved_ptr
+				  sta TMP_PTR
+				  lda sfx_saved_ptr+1
+				  sta TMP_PTR+1
+				  rts
+				sfx_current: .byte 0
+				""".formatted(stride, (count + 1) & 255));
+		out.append("sfx_end_lo: .byte 0");
+		for (int id = 1; id <= count; id++) out.append(",<sfx_end_").append(id);
+		out.append("\nsfx_end_hi: .byte 0");
+		for (int id = 1; id <= count; id++) out.append(",>sfx_end_").append(id);
+		out.append("\n");
 	}
 
 	private static void appendTriggerRuntime(StringBuilder out) {
@@ -133,12 +193,20 @@ final class SIDScoreEffectAsmGenerator {
 		out.append("sfx_reject:\n  rts\n\n");
 	}
 
-	private static void appendApplyRuntime(StringBuilder out) {
-		out.append("sfx_apply:\n  ldy #13\n  lda (TMP_PTR),y\n  and #1\n  beq sfx_no_voice\n");
+	private static void appendApplyRuntime(StringBuilder out, boolean voicesOnly, boolean fixedEnvelope) {
+		out.append("sfx_apply:\n");
+		if (!voicesOnly) out.append("  ldy #13\n  lda (TMP_PTR),y\n  and #1\n  beq sfx_no_voice\n");
 		out.append("  ldx sfx_work_voice\n  lda sfx_sid_offset,x\n  tax\n");
-		for (int i = 0; i < 7; i++) {
+		for (int i = 0; i < (fixedEnvelope ? 5 : 7); i++) {
 			out.append("  ldy #").append(i).append("\n  lda (TMP_PTR),y\n  sta $d400,x\n");
 			if (i < 6) out.append("  inx\n");
+		}
+		if (fixedEnvelope) {
+			out.append("  ldy sfx_current\n  lda sfx_ad,y\n  sta $d400,x\n  inx\n  lda sfx_sr,y\n  sta $d400,x\n");
+		}
+		if (voicesOnly) {
+			out.append("  rts\n\n");
+			return;
 		}
 		out.append("sfx_no_voice:\n  ldy #13\n  lda (TMP_PTR),y\n  and #2\n  beq sfx_no_cutoff\n");
 		out.append("  ldy #7\n  lda (TMP_PTR),y\n  sta sidscore_effect_globals+0\n  iny\n  lda (TMP_PTR),y\n  sta sidscore_effect_globals+1\n");
@@ -149,7 +217,7 @@ final class SIDScoreEffectAsmGenerator {
 		out.append("sfx_no_modevol:\n  rts\n\n");
 	}
 
-	private static void appendState(StringBuilder out, List<SIDScoreIR.EffectIR> effects) {
+	private static void appendState(StringBuilder out, List<SIDScoreIR.EffectIR> effects, boolean voicesOnly) {
 		out.append("sfx_owner:\n  .byte 0,0,0,0\n");
 		out.append("sfx_voice:\n  .byte 0");
 		for (int ignored = 0; ignored < effects.size(); ignored++) out.append(",0");
@@ -165,7 +233,7 @@ final class SIDScoreEffectAsmGenerator {
 		for (int id = 1; id <= effects.size(); id++) out.append(",>sfx_data_").append(id);
 		out.append("\nsfx_sid_offset:\n  .byte 0,0,7,14\n");
 		out.append("sfx_sid_ctrl_offset:\n  .byte 0,4,11,18\n");
-		out.append("sfx_shadow417:\n  .byte 0\nsfx_shadow418:\n  .byte $0f\n");
+		if (!voicesOnly) out.append("sfx_shadow417:\n  .byte 0\nsfx_shadow418:\n  .byte $0f\n");
 		for (String name : List.of("sfx_saved_ptr", "sfx_request_id", "sfx_request_voice", "sfx_request_priority",
 				"sfx_request_steal", "sfx_candidate", "sfx_work_voice", "sfx_tmp")) {
 			out.append(name).append(":\n  ").append(name.equals("sfx_saved_ptr") ? ".word 0" : ".byte 0")

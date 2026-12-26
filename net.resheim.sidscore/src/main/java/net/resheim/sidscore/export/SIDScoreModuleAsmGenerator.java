@@ -15,12 +15,15 @@ final class SIDScoreModuleAsmGenerator {
 	private SIDScoreModuleAsmGenerator() {}
 
 	static String generate(List<SIDScoreIR.TimedScore> tunes, String namespace,
-			Function<SIDScoreIR.TimedScore, String> musicGenerator, boolean shared) {
+			Function<SIDScoreIR.TimedScore, String> musicGenerator, boolean shared, boolean specialize) {
 		if (tunes == null || tunes.isEmpty()) throw new IllegalArgumentException("At least one tune is required");
 		if (namespace == null || !namespace.matches("[A-Za-z_][A-Za-z0-9_]*")) {
 			throw new IllegalArgumentException("Invalid KickAssembler namespace: " + namespace);
 		}
 		if (tunes.size() > 254) throw new IllegalArgumentException("Embedded module supports at most 254 tunes");
+		if (tunes.stream().allMatch(tune -> tune.effects().isEmpty())) {
+			return musicOnly(tunes, namespace, musicGenerator, shared);
+		}
 		List<SIDScoreIR.EffectIR> effects = new ArrayList<>();
 		List<SIDScoreIR.VideoSystem> systems = new ArrayList<>();
 		StringBuilder out = new StringBuilder(".namespace ").append(namespace).append(" {\n");
@@ -59,7 +62,7 @@ final class SIDScoreModuleAsmGenerator {
 			}
 			out.append("  rts\n");
 		}
-		out.append("sidscore_selected_tune:\n  .byte 1\nsidscore_music_sid:\n  .fill 25,0\nsidscore_effect_globals:\n  .fill 4,0\n");
+		out.append("sidscore_selected_tune:\n  .byte 1\nsidscore_music_sid:\n  .fill 25,0\n");
 		// The allocator scans V3, V2, V1 by shifting the low bit out first.
 		out.append("sidscore_music_masks:\n  .byte 0");
 		for (var tune : tunes) {
@@ -69,7 +72,7 @@ final class SIDScoreModuleAsmGenerator {
 		}
 		out.append("\n");
 		appendMusicWriters(out);
-		appendRestore(out, tunes.stream().anyMatch(tune -> !tune.effects().isEmpty()));
+
 		for (SIDScoreIR.EffectIR effect : tunes.get(0).effects().values()) {
 			out.append("effect_").append(effect.name()).append(":\n  jmp tune1.effect_")
 					.append(effect.name()).append("\n");
@@ -93,7 +96,39 @@ final class SIDScoreModuleAsmGenerator {
 			}
 			out.append("}\n");
 		}
-		SIDScoreEffectAsmGenerator.append(out, effects, systems);
+		StringBuilder effectCode = new StringBuilder();
+		boolean voicesOnly = SIDScoreEffectAsmGenerator.append(effectCode, effects, systems, specialize);
+		appendRestore(out, voicesOnly);
+		out.append(effectCode);
+		return out.append("}\n").toString();
+	}
+
+	/** The music engine already clears the SID on init. Without competing
+	 * writers it can address the chip directly, including the filter registers. */
+	private static String musicOnly(List<SIDScoreIR.TimedScore> tunes, String namespace,
+			Function<SIDScoreIR.TimedScore, String> musicGenerator, boolean shared) {
+		var out = new StringBuilder(".namespace ").append(namespace).append(" {\n");
+		out.append(".const TMP_PTR = $fb\n// A selects 1..").append(tunes.size())
+				.append(". Host owns the IRQ and reserves $fb-$fc during calls.\n");
+		out.append("sidscore_selected_tune: .byte 1\ninit:\n  cmp #1\n  bcc first_tune\n  cmp #")
+				.append(tunes.size() + 1).append("\n  bcc select_tune\nfirst_tune:\n  lda #1\n")
+				.append("select_tune:\n  sta sidscore_selected_tune\n");
+		int engines = shared ? 1 : tunes.size();
+		for (String action : List.of("init", "play")) {
+			if (action.equals("play")) {
+				out.append("play:\n");
+				if (engines > 1) out.append("  lda sidscore_selected_tune\n");
+			}
+			for (int i = 1; i < engines; i++) {
+				out.append("  cmp #").append(i).append("\n  bne !+\n  jmp tune").append(i)
+						.append(".").append(action).append("\n!:\n");
+			}
+			out.append("  jmp tune").append(engines).append(".").append(action).append("\n");
+		}
+		for (int i = 1; i <= engines; i++) {
+			out.append(".namespace tune").append(i).append(" {\n")
+					.append(musicGenerator.apply(tunes.get(i - 1))).append("}\n");
+		}
 		return out.append("}\n").toString();
 	}
 
@@ -108,9 +143,10 @@ final class SIDScoreModuleAsmGenerator {
 		}
 	}
 
-	private static void appendRestore(StringBuilder out, boolean hasEffects) {
+	private static void appendRestore(StringBuilder out, boolean voicesOnly) {
+		if (!voicesOnly) out.append("sidscore_effect_globals: .fill 4,0\n");
 		out.append("sidscore_restore_globals:\n");
-		for (int register = 21; register <= 24; register++) {
+		for (int register = 21; !voicesOnly && register <= 24; register++) {
 			out.append("  lda sidscore_music_sid+").append(register).append("\n  sta sidscore_effect_globals+")
 					.append(register - 21).append("\n");
 			if (register == 23) out.append("  sta sfx_shadow417\n");
@@ -118,11 +154,11 @@ final class SIDScoreModuleAsmGenerator {
 		}
 		out.append("  rts\nsidscore_publish_globals:\n");
 		for (int register = 21; register <= 24; register++) {
-			out.append("  lda sidscore_effect_globals+").append(register - 21).append("\n  sta $")
+			out.append(voicesOnly ? "  lda sidscore_music_sid+" : "  lda sidscore_effect_globals+")
+					.append(voicesOnly ? register : register - 21).append("\n  sta $")
 					.append(String.format("%04x", 0xd400 + register)).append("\n");
 		}
 		out.append("  rts\n");
-		if (!hasEffects) return;
 		out.append("sidscore_restore_voice:\n  ldx sfx_work_voice\n")
 				.append("  lda sfx_sid_ctrl_offset,x\n  tax\n  lda #0\n  sta $d400,x\n")
 				.append("  ldx sfx_work_voice\n  lda sfx_sid_offset,x\n  tax\n");

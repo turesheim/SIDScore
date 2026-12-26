@@ -192,6 +192,8 @@ def resident(directory):
         for frame in range(1620 if index == 0 else 100):
             expected = call(module, word(host, 4))
             assert expected == call(psid, play), (index, frame)
+            # Ricochet PAL budget for the PSID play callback, excluding host IRQ.
+            assert psid.cpucycles * 5 < 312 * 63, (index, frame, psid.cpucycles)
             selector.mem[0xd019] = 1
             assert expected == call(selector, irq), (index, frame)
             audible |= any(selector.mem[a] & 1 for a in (0xd404, 0xd40b, 0xd412))

@@ -1,0 +1,31 @@
+name: Playback fidelity
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  playback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Compare SRAP, the assembled player and callable modules
+        run: mvn -B -f net.resheim.sidscore/pom.xml -Dtest=PlaybackFidelityTest,VoiceCompressionTest,SIDScoreModuleExporterTest test
+      - name: Verify profiler failure detection
+        run: python3 -m unittest discover -s tools -p 'test_player_profile.py'
+      - name: Measure Ricochet playback on all ten selections
+        run: |
+          java -cp net.resheim.sidscore/bin/classes:net.resheim.sidscore/lib/antlr-runtime-4.13.1.jar \
+            net.resheim.sidscore.SIDScoreCLI examples/games/Ricochet.sidscore --no-play --sid "$RUNNER_TEMP/ricochet.sid"
+          python3 tools/player_profile.py "$RUNNER_TEMP/ricochet.sid" --frames 1620 --max-peak-percent 20

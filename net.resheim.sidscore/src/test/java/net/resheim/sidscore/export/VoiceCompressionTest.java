@@ -270,7 +270,7 @@ public class VoiceCompressionTest {
 			exporter.assemble(asm, dir.resolve(name + ".prg"));
 		}
 		// Exclude load address and the test host's three entry vectors.
-		assertTrue(Files.size(dir.resolve("bank.prg")) - 8 < 12 * 1024);
+		assertTrue(Files.size(dir.resolve("bank.prg")) - 8 < 10 * 1024);
 		probe("bank");
 		exporter.writeResidentPrg(tunes, null, dir.resolve("all.prg"));
 		exporter.writeResidentSid(tunes, dir.resolve("all.sid"), net.resheim.sidscore.sid.SidModel.MOS8580, 10);

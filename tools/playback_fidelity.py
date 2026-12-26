@@ -3,18 +3,38 @@ from collections import Counter
 from pathlib import Path
 import sys
 
+from module_runtime_probe import TracedMemory
 from pattern_runtime_probe import machine, call, word
+
+
+class GateClock(TracedMemory):
+    def __setitem__(self, address, value):
+        if address in (0xd404, 0xd40b, 0xd412):
+            self.times.append(self.cpu.cpucycles)
+        super().__setitem__(address, value)
 
 
 def compare(directory):
     cpu = machine((directory / 'test.prg').read_bytes())
+    clock = GateClock()
+    clock.cpu, clock.times = cpu, []
+    clock[:] = cpu.mem
+    cpu.mem = clock
     reference = (directory / 'srap.bin').read_bytes()
     call(cpu, 0x0810)
+    host = (directory / 'music.prg').read_bytes()
+    music = machine(host)
+    call(music, word(host, 2), 1)
     mismatches = Counter()
     assert reference and len(reference) % 26 == 0
     for frame in range(len(reference) // 26):
         before = cpu.mem[0xd400:0xd415]
+        clock.times.clear()
         writes = call(cpu, 0x081a)
+        a, b, c = clock.times[-3:]
+        assert b - a == c - b == 8, (frame, clock.times)
+        assert call(music, word(host, 4)) == writes, ('music-only module', frame)
+        assert cpu.mem[0xd400:0xd419] == music.mem[0xd400:0xd419], frame
         # No voice decoding between the three final control writes.
         assert [addr for addr, _ in writes[-3:]] == [0xd404, 0xd40b, 0xd412], frame
         for addr, value in writes:
@@ -48,5 +68,40 @@ def compare(directory):
     assert not mismatches, mismatches
 
 
+def live_effects(directory):
+    host = (directory / 'host.prg').read_bytes()
+    reference = (directory / 'effects.bin').read_bytes()
+    init, play = word(host, 2), word(host, 4)
+    baseline, mixed = machine(host), machine(host)
+    for cpu in (baseline, mixed):
+        call(cpu, init, 10)  # Bank Shot reserves voice 3 for effects.
+        call(cpu, play)
+    pos = 0
+    for index in range(9):
+        call(mixed, word(host, 6 + index * 2))
+        length = reference[pos]
+        pos += 1
+        assert length > 0
+        for frame in range(length + 1):
+            clean = call(baseline, play)
+            writes = call(mixed, play)
+            def music(trace):
+                return [(a, v) for a, v in trace if not 0xd40e <= a <= 0xd414]
+            assert music(clean) == music(writes), (index, frame, 'music interrupted')
+            if frame == length:
+                assert baseline.mem[0xd400:0xd419] == mixed.mem[0xd400:0xd419], (index, 'release')
+                continue
+            expected = reference[pos:pos + 7]
+            pos += 7
+            actual = mixed.mem[0xd40e:0xd415]
+            assert expected == actual, (index, frame, expected.hex(), actual.hex())
+            assert [v for a, v in writes if a == 0xd412] == [expected[4]], (index, frame, 'gate')
+    assert pos == len(reference)
+
+
 if __name__ == '__main__':
-    compare(Path(sys.argv[1]))
+    root = Path(sys.argv[1])
+    if (root / 'effects.bin').exists():
+        live_effects(root)
+    else:
+        compare(root)

@@ -282,19 +282,28 @@ peaked at 3,495 cycles, up from 1,636 with fixed frequency deltas.
 The shared scaler temporarily uses three stack bytes for its call and
 saved sign. It reuses the player's existing zero-page scratch space.
 
-The ten-selection Ricochet PRG occupies 12,664 bytes on disk and
-12,662 bytes in RAM (`$0801–$3976`), down from 27,243 bytes in RAM.
-The PSID file occupies 12,019 bytes and loads 11,893 bytes at
-`$1000–$3E74`. Alignment of indirect jump vectors can change the module
+The ten-selection Ricochet PRG occupies 10,762 bytes on disk and
+10,760 bytes in RAM (`$0801–$3208`), down from 27,243 bytes in RAM.
+The PSID file occupies 10,117 bytes and loads 9,991 bytes at
+`$1000–$3706`. Alignment of indirect jump vectors can change the module
 size by one byte depending on placement.
 
-For games, the callable Ricochet module uses 11,883 bytes for all ten
-selections, including effects and player state. Separate music engines
-in the same build use 24,193 bytes. The shared engine indexes each
+For games, the callable Ricochet module uses 9,981 bytes for all ten
+selections, including effects and player state. The previous shared module
+used 11,883 bytes. The shared engine indexes each
 voice's event streams by tune. Sharing requires matching video systems
 and tables, one-byte event indices, and either no loop or an infinite
 loop from the start. Other modules retain separate engines. The game
 owns the IRQ and calls play once per frame.
+
+Music-only modules write directly to the SID and omit the effect allocator.
+If every effect frame writes a voice and leaves the globals alone, frames
+use seven bytes. Constant per-effect envelopes can use two shared tables
+and five bytes per frame. Ricochet needs 700 bytes for 140 frames and
+20 bytes for those tables. Delayed starts and global changes retain the
+14-byte format. One loop processes active effects in declaration order.
+
+#### Playback fidelity and cycle budgets
 
 The player prepares pitch, pulse width and waveform before opening the
 gate. On instrument changes it closes the previous gate before writing
@@ -308,6 +317,30 @@ analog output or measure perceived loudness.
 Run `mvn -f net.resheim.sidscore/pom.xml -Dtest=VoiceCompressionTest,PlaybackFidelityTest test`
 to compare ordered SID register writes per frame, exercise module effects
 and restarts, and verify reconstructed player images against standalone PRGs.
+
+Pull requests run these checks automatically. The Ricochet test also
+compares all nine effect timelines with SRAP while tune 10 plays. It checks
+the two music voices, the gate and envelope on the free voice, and the
+restoration of music state when each effect ends.
+
+Profile a SIDScore PSID export with Python 3 from the repository root:
+
+```sh
+python3 tools/player_profile.py Ricochet.sid --frames 1620 --max-peak-percent 20
+```
+
+Use `--tune 10` for one selection. Add `--reference previous.sid` to compare
+ordered SID writes during init and each play call. This strict check reports
+the first differing write, including intermediate writes. It does not
+compare audio or exact cycle positions. The separate standalone regression
+checks that the three final control writes remain eight CPU cycles apart.
+
+The report counts cycles through RTS, excluding the caller, IRQ, VIC-II bus
+stalls and init. Raster lines are nominal equivalents. Medians include idle
+frames after short tunes end. Over 1,620 calls per selection, the PAL intro
+measured 914 cycles median and 3,908 peak (19.88% of a frame). Tune 10
+without extra triggers measured 808 median and 2,155 peak. These samples
+cannot bound arbitrary live effects or other scores.
 
 ## Embed music and sound effects in a C64 program
 

@@ -5,7 +5,9 @@
 package net.resheim.sidscore.ir;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -17,6 +19,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import net.resheim.sidscore.export.SIDScoreExporter;
+import net.resheim.sidscore.export.SIDScoreModuleExporter;
 import net.resheim.sidscore.parser.SIDScoreLexer;
 import net.resheim.sidscore.parser.SIDScoreParser;
 import net.resheim.sidscore.sid.SidModel;
@@ -48,6 +51,47 @@ public class PlaybackFidelityTest {
 				VOICE 3 bass: O2 C1
 				""");
 		compare(source, 100);
+	}
+
+	private static int waveBits(int wave) {
+		return ((wave & 1) << 6) | ((wave & 2) << 4) | ((wave & 4) << 2) | ((wave & 8) << 4);
+	}
+
+	@Test public void ricochetLiveEffectsOverGameMusic() throws Exception {
+		Path source = ROOT.resolve("examples/games/Ricochet.sidscore").toAbsolutePath();
+		Path dir = folder.getRoot().toPath();
+		var parser = new SIDScoreParser(new CommonTokenStream(new SIDScoreLexer(CharStreams.fromPath(source))));
+		var builder = new ScoreBuildingListener(source);
+		ParseTreeWalker.DEFAULT.walk(builder, parser.file());
+		assertEquals(0, parser.getNumberOfSyntaxErrors());
+		var vectors = new StringBuilder("*=$2000\n.word Score.init, Score.play\n");
+		var reference = new ByteArrayOutputStream();
+		int count = 0;
+		for (var entry : builder.buildScoreIR().songs().entrySet()) {
+			for (var effect : entry.getValue().effects().values()) {
+				vectors.append(".word Score.tune").append(entry.getKey()).append(".effect_")
+						.append(effect.name()).append("\n");
+				var frames = RealtimeAudioPlayer.EffectRuntime.compileLiveEffect(effect, 985248);
+				reference.write(frames.size());
+				for (var f : frames) {
+					reference.write(f.freqReg);
+					reference.write(f.freqReg >> 8);
+					reference.write(f.pw);
+					reference.write(f.pw >> 8);
+					reference.write(waveBits(f.waveMask) | (f.gate ? 1 : 0) | (f.sync ? 2 : 0)
+							| (f.ring ? 4 : 0) | (f.reset ? 8 : 0));
+					reference.write(f.attack << 4 | f.decay);
+					reference.write(f.sustain << 4 | f.release);
+				}
+				count++;
+			}
+		}
+		assertEquals(9, count);
+		Files.write(dir.resolve("effects.bin"), reference.toByteArray());
+		Path asm = dir.resolve("host.asm");
+		Files.writeString(asm, vectors.append(new SIDScoreModuleExporter().generate(source, "Score")));
+		new SIDScoreExporter().assemble(asm, dir.resolve("host.prg"));
+		probe(dir);
 	}
 
 	private void compare(Path source, int frames) throws Exception {
@@ -92,8 +136,7 @@ public class PlaybackFidelityTest {
 				var v = voices[i].snapshot(i + 1);
 				var env = voices[i].adsr();
 				if (voices[i].activeEvent()) active |= 1 << i;
-				int wave = v.waveMask();
-				int ctrl = ((wave & 1) << 6) | ((wave & 2) << 4) | ((wave & 4) << 2) | ((wave & 8) << 4);
+				int ctrl = waveBits(v.waveMask());
 				if (voices[i].filterRoute()) routes |= 1 << i;
 				trace[offset++] = (byte) v.freqReg();
 				trace[offset++] = (byte) (v.freqReg() >> 8);
@@ -115,6 +158,15 @@ public class PlaybackFidelityTest {
 		Path asm = dir.resolve("test.asm");
 		exporter.writeStandaloneAsm(score, asm);
 		exporter.assemble(asm, dir.resolve("test.prg"));
+		Path host = dir.resolve("music.asm");
+		String module = exporter.toModuleAsm(score, "Score");
+		assertFalse(module.contains("sfx_owner"));
+		Files.writeString(host, "*=$2000\n.word Score.init, Score.play\n" + module);
+		exporter.assemble(host, dir.resolve("music.prg"));
+		probe(dir);
+	}
+
+	private void probe(Path dir) throws Exception {
 		var process = new ProcessBuilder("python3", ROOT.resolve("tools/playback_fidelity.py").toString(),
 				dir.toString()).redirectErrorStream(true).start();
 		var log = new String(process.getInputStream().readAllBytes());

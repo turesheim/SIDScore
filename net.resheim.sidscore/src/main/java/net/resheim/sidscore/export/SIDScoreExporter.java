@@ -109,26 +109,28 @@ public final class SIDScoreExporter {
 
 	String toModuleAsm(List<SIDScoreIR.TimedScore> tunes, String namespace, boolean sharePlayer) {
 		ModuleBank bank = sharePlayer && compress && tunes != null ? ModuleBank.create(tunes) : null;
-		return moduleSource(tunes, namespace, bank);
+		return moduleSource(tunes, namespace, bank, sharePlayer && compress);
 	}
 
-	private String moduleSource(List<SIDScoreIR.TimedScore> tunes, String namespace, ModuleBank bank) {
+	private String moduleSource(List<SIDScoreIR.TimedScore> tunes, String namespace, ModuleBank bank, boolean specialize) {
+		var layout = tunes != null && tunes.stream().allMatch(tune -> tune.effects().isEmpty())
+				? Layout.MUSIC_MODULE : Layout.MODULE;
 		return SIDScoreModuleAsmGenerator.generate(tunes, namespace,
-				score -> buildAsm(score, Layout.MODULE, bank), bank != null);
+				score -> buildAsm(score, layout, bank), bank != null, specialize);
 	}
 
 	public void writeStandaloneAsm(SIDScoreIR.TimedScore score, Path outAsm) throws IOException {
 		Files.writeString(outAsm, buildAsm(score, Layout.STANDALONE), StandardCharsets.US_ASCII);
 	}
 
-	private enum Layout { STANDALONE, SELECTOR_IMAGE, PSID, MODULE }
+	private enum Layout { STANDALONE, SELECTOR_IMAGE, PSID, MODULE, MUSIC_MODULE }
 
 	private String buildAsm(SIDScoreIR.TimedScore score, Layout layout) {
 		return buildAsm(score, layout, null);
 	}
 
 	private String buildAsm(SIDScoreIR.TimedScore score, Layout layout, ModuleBank bank) {
-		boolean module = layout == Layout.MODULE;
+		boolean module = layout == Layout.MODULE || layout == Layout.MUSIC_MODULE;
 		boolean standalone = layout == Layout.STANDALONE;
 		boolean installIrq = standalone || layout == Layout.SELECTOR_IMAGE;
 		int start = standalone ? STANDALONE_START : LOAD_ADDR;
@@ -155,7 +157,7 @@ public final class SIDScoreExporter {
 		}
 		sb.append("// voice data: " + (bank != null || encoding.dictionary() != null ? "indexed events" : compactVoiceData ? "compact semantic stream" : "raw 6-byte events") + "\n\n");
 
-		sb.append(module ? ".const SID_BASE = sidscore_music_sid\n" : ".const SID_BASE = $d400\n");
+		sb.append(layout == Layout.MODULE ? ".const SID_BASE = sidscore_music_sid\n" : ".const SID_BASE = $d400\n");
 		sb.append(".const V1_FREQ = SID_BASE\n");
 		sb.append(".const V1_PW   = SID_BASE+2\n");
 		sb.append(".const V1_CTRL = SID_BASE+4\n");
@@ -3257,12 +3259,12 @@ public final class SIDScoreExporter {
 		Path source = asm != null ? asm : Files.createTempFile("sidscore-resident-", ".asm");
 		try {
 			var bank = ModuleBank.create(tunes);
-			out.append("module_start:\n").append(moduleSource(tunes, "Score", bank));
+			out.append("module_start:\n").append(moduleSource(tunes, "Score", bank, compress));
 			out.append(".print \"Module bytes \" + (* - module_start)\n");
 			if (bank != null)
 				out.append(".print \"Music bytes \" + (Score.tune1.bank_end - Score.tune1.bank_data)\n");
 			if (tunes.stream().anyMatch(t -> !t.effects().isEmpty()))
-				out.append(".print \"Effect bytes \" + (* - Score.sfx_data_1)\n");
+				out.append(".print \"Effect bytes \" + (* - Score.sfx_payload)\n");
 			out.append(".if (* > $a000) .error \"Player overlaps BASIC ROM. Use --single-tune\"\n");
 			Files.writeString(source, out, StandardCharsets.US_ASCII);
 			if (prg == null) return null;
