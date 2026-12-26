@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-26
+
+### Added
+
+- Trigger live sound effects over music through SRAP.
+- Switch instruments by name and reuse patterns within a tune. The SID converter can extract repeated bars.
+- Mark playback times in the C64 PRG player with Space and clear them with DEL.
+- Inspect player and score memory use and measure playback costs against the PAL frame budget.
+
+### Changed
+
+- Share the playback engine across tunes and compress repeated C64 events in PRG, SID and callable ASM exports.
+- Default to the 8580 SID model.
+- Extend Ricochet's title and gameplay music and add Magnet and Extra Ball. Initialize gameplay with tune 5 instead of 10 and increment the old effect namespaces 5–9 by one.
+
+### Fixed
+
+- Correct instrument table timing, stabilize repeated attacks and keep SRAP audible at maximum filter cutoff.
+
 ## [0.9.0] - 2026-12-25
 
 ### Added

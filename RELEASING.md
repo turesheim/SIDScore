@@ -9,7 +9,7 @@ Run checks locally before merging changes or preparing a release.
 Add changes under `[Unreleased]` in `CHANGELOG.md`, then prepare the next version:
 
 ```sh
-python3 tools/release.py prepare 0.9.0
+python3 tools/release.py prepare 0.10.0
 ```
 
 The command updates the project version in `net.resheim.sidscore/pom.xml` and
@@ -21,7 +21,7 @@ Review the changes and merge them through a PR before proceeding.
 Use JDK 21. On macOS, select it with `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`.
 
 ```sh
-python3 tools/release.py check v0.9.0
+python3 tools/release.py check v0.10.0
 mvn -B -f net.resheim.sidscore/pom.xml clean package
 python3 -m unittest discover -s tools -p 'test_*.py'
 python3 tools/release.py artifacts --output /tmp/sidscore-release-assets
@@ -34,7 +34,7 @@ PRG/SID assembly requires KickAssembler; use the repository's copy explicitly:
 
 ```sh
 java -Dsidscore.kickass.jar=net.resheim.sidscore/lib/KickAss.jar \
-  -jar net.resheim.sidscore/bin/sidscore-cli-0.9.0.jar \
+  -jar net.resheim.sidscore/bin/sidscore-cli-0.10.0.jar \
   examples/tempo_changes.sidscore --no-play --sid /tmp/tempo-changes.sid
 ```
 
@@ -46,11 +46,11 @@ on the reviewed commit. The version must match the POM and changelog exactly:
 ```sh
 git switch main
 git pull --ff-only origin main
-python3 tools/release.py check v0.9.0
-git tag -a v0.9.0 -m "SIDScore 0.9.0"
-git push origin v0.9.0
-python3 tools/release.py notes 0.9.0 > /tmp/sidscore-release-notes.md
-gh release create v0.9.0 --verify-tag --draft --title "SIDScore 0.9.0" \
+python3 tools/release.py check v0.10.0
+git tag -a v0.10.0 -m "SIDScore 0.10.0"
+git push origin v0.10.0
+python3 tools/release.py notes 0.10.0 > /tmp/sidscore-release-notes.md
+gh release create v0.10.0 --verify-tag --draft --title "SIDScore 0.10.0" \
   --notes-file /tmp/sidscore-release-notes.md
 ```
 
@@ -66,5 +66,5 @@ Check that the workflow succeeds and that both the release assets and Maven pack
 are present before announcing the release. Published Maven versions cannot be reused;
 `0.7.3` is already published. Keep release tags on their original commits.
 
-For a release candidate, use a version such as `0.9.0-rc.1` throughout and pass
+For a release candidate, use a version such as `0.10.0-rc.1` throughout and pass
 `--prerelease` when creating the draft. SNAPSHOT versions are not accepted as releases.
