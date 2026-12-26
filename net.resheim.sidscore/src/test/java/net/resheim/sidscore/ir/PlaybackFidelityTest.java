@@ -6,6 +6,7 @@ package net.resheim.sidscore.ir;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
@@ -29,6 +30,20 @@ import net.resheim.sidscore.sid.SidWaveforms;
 public class PlaybackFidelityTest {
 	@Rule public TemporaryFolder folder = new TemporaryFolder();
 	private static final Path ROOT = Files.exists(Path.of("tools")) ? Path.of("") : Path.of("..");
+
+	@Test public void maximumCutoffRemainsStableAtZeroResonance() {
+		var filter = new RealtimeAudioPlayer.FilterRuntime(50.124542);
+		float rate = 88200f; // SRAP's normal 2x oversampling
+		filter.activate(SIDScoreIR.FilterMode.LP.mask, 0x7ff, 0, null, rate);
+		for (int i = 0; i < 44100; i++) {
+			double input = (i % 200) / 100.0 - 1.0;
+			assertTrue(Math.abs(filter.apply(input, rate)) < 2.0);
+		}
+		for (int i = 0; i < 1000; i++) filter.apply(0, rate);
+		assertEquals(0.0, filter.apply(0, rate), 1e-8);
+		filter.activate(0, 0, 0, null, rate);
+		assertEquals(0.5, filter.apply(0.5, rate), 0.0);
+	}
 
 	@Test public void sustainFollowsSidEnvelopeCounter() {
 		for (int value = 0; value <= 15; value++) {

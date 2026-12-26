@@ -199,6 +199,24 @@ def calibration(data, offset):
     peak = max(range(150, 170), key=lambda i: rms(i, i+1))
     if min(rms(i, i+25) for i in (315, 415, 515, 615)) < full * 0.05:
         raise ValueError('Silent pulse, noise or filter segment')
+    # Eight eighth notes at 120 BPM. Count only upward crossings of
+    # half the steady saw level, with hysteresis below the threshold.
+    attacks = []
+    armed = True
+    # Require two blocks to reject single-block filter switching transients.
+    levels = envelope(segment(700, 900))
+    for i, value in enumerate(levels[:-1]):
+        if value < 0.4 * full:
+            armed = True
+        elif armed and min(value, levels[i+1]) >= 0.5 * full:
+            attacks.append(i)
+            armed = False
+    if len(attacks) != 8:
+        raise ValueError(f'Expected eight attacks, detected {len(attacks)}')
+    interval_error = max(abs(b - a - 25) for a, b in zip(attacks, attacks[1:]))
+    bright, recovery = rms(965, 990), rms(1065, 1090)
+    if min(bright, recovery) < full * 0.5:
+        raise ValueError('Lost signal at maximum cutoff or on the following unfiltered note')
     return {
         'A4 Hz': pitch,
         'attack to 90% (ms)': crossing(150, 170, full*0.9, True),
@@ -207,6 +225,9 @@ def calibration(data, offset):
         'release to 10% (ms)': crossing(210, 245, sustain*0.1, False),
         '25% / 50% pulse RMS (%)': 100*rms(315, 340)/rms(415, 440),
         'noise / saw RMS (%)': 100*rms(515, 540)/full,
+        'max interval error (ms)': 10*interval_error,
+        'max cutoff / saw RMS (%)': 100*bright/full,
+        'following saw RMS (%)': 100*recovery/full,
         'low-pass / saw RMS (%)': 100*rms(615, 640)/full,
     }
 
