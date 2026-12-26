@@ -59,7 +59,8 @@ public class PlaybackFidelityTest {
 	}
 
 	@Test public void ricochetIntro() throws Exception {
-		compare(ROOT.resolve("examples/games/Ricochet.sidscore"), 1610);
+		var title = parseScore(ROOT.resolve("examples/games/Ricochet.sidscore"));
+		compare(title, 2300); // Includes the restart after 28 bars.
 	}
 
 	@Test public void instrumentChangesAndReleaseGaps() throws Exception {
@@ -101,7 +102,7 @@ public class PlaybackFidelityTest {
 	}
 
 	@Test public void ricochetLiveEffectsOverGameMusic() throws Exception {
-		compareEffects(ROOT.resolve("examples/games/Ricochet.sidscore").toAbsolutePath(), 10, 9);
+		compareEffects(ROOT.resolve("examples/games/Ricochet.sidscore").toAbsolutePath(), 5, 11);
 	}
 
 	@Test public void effectEnvelopeDefaultsAndResetPulses() throws Exception {

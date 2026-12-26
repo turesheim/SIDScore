@@ -21,7 +21,7 @@ def compare(directory):
     clock[:] = cpu.mem
     cpu.mem = clock
     reference = (directory / 'srap.bin').read_bytes()
-    call(cpu, 0x0810)
+    call(cpu, 0x081d)
     host = (directory / 'music.prg').read_bytes()
     music = machine(host)
     call(music, word(host, 2), 1)

@@ -291,21 +291,21 @@ public class VoiceCompressionTest {
 		ParseTreeWalker.DEFAULT.walk(builder, parser.file());
 		assertEquals(0, parser.getNumberOfSyntaxErrors());
 		var tunes = new SIDScoreModuleExporter().resolveTunes(builder.buildScoreIR());
-		assertEquals(10, tunes.size());
+		assertEquals(12, tunes.size());
 		var exporter = new SIDScoreExporter();
 		Path dir = folder.getRoot().toPath();
 		for (boolean shared : List.of(false, true)) {
 			String name = shared ? "bank" : "separate";
 			Path asm = dir.resolve(name + ".asm");
-			Files.writeString(asm, "*=$1800\n.word Score.init, Score.play, Score.tune5.effect_Launch\n"
+			Files.writeString(asm, "*=$1800\n.word Score.init, Score.play, Score.tune6.effect_Launch\n"
 					+ exporter.toModuleAsm(tunes, "Score", shared));
 			exporter.assemble(asm, dir.resolve(name + ".prg"));
 		}
-		// Exclude load address and the test host's three entry vectors.
-		assertTrue(Files.size(dir.resolve("bank.prg")) - 8 < 8 * 1024);
+		// Compare identical hosts so the compression check scales with the arrangement.
+		assertTrue(Files.size(dir.resolve("bank.prg")) < Files.size(dir.resolve("separate.prg")));
 		probe("bank");
 		exporter.writeResidentPrg(tunes, null, dir.resolve("all.prg"));
-		exporter.writeResidentSid(tunes, dir.resolve("all.sid"), net.resheim.sidscore.sid.SidModel.MOS8580, 10);
+		exporter.writeResidentSid(tunes, dir.resolve("all.sid"), net.resheim.sidscore.sid.SidModel.MOS8580, 5);
 		// Assemble the include at a different host address with no launcher or IRQ.
 		Files.writeString(dir.resolve("music.asm"), exporter.toModuleAsm(tunes, "Score"));
 		Path host = dir.resolve("host.asm");

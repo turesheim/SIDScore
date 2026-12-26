@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 FRAME = 312 * 63
-SAMPLES = 2000
+SAMPLES = 4000
 MAX_ERROR = 8
 MAX_SPAN = 32
 
@@ -18,7 +18,7 @@ def export(prg):
     module = ROOT / 'net.resheim.sidscore'
     cp = os.pathsep.join(map(str, [module / 'bin/classes', module / 'lib/antlr-runtime-4.13.1.jar']))
     subprocess.run(['java', '-cp', cp, 'net.resheim.sidscore.SIDScoreCLI',
-                    'examples/games/Ricochet.sidscore', '--no-play', '--tune', '10',
+                    'examples/games/Ricochet.sidscore', '--no-play', '--tune', '5',
                     '--prg', prg], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
 
 
@@ -99,7 +99,7 @@ def main():
         prg = args.prg.resolve() if args.prg else work / 'Ricochet.prg'
         if not args.prg:
             export(prg)
-        results = [measure(work, str(Path(vice).resolve()), prg, tune, key) for tune, key in [(1, '1'), (4, '4'), (10, 'A')]]
+        results = [measure(work, str(Path(vice).resolve()), prg, tune, key) for tune, key in [(1, '1'), (4, '4'), (5, '5')]]
         if not all(results):
             raise SystemExit(f'FAIL: interval error exceeded {MAX_ERROR} or voice span exceeded {MAX_SPAN} cycles')
         print(f'PASS: intervals within ±{MAX_ERROR} PAL cycles, voice span at most {MAX_SPAN} cycles')

@@ -1,9 +1,9 @@
-// PAL test host. Keys 1-9 trigger individual effects. Space toggles bursts.
+// PAL test host. Keys 1-9, B and C trigger individual effects. Space toggles bursts.
 // The headless runner calls the same tick routine via the $1000 vectors.
 BasicUpstart2(start)
 *=$0810
 start:
-    lda #10
+    lda #5
     jsr Score.init
     lda #0
     sta burst
@@ -18,6 +18,10 @@ next:
     sta burst
     jmp idle
 digit:
+    cmp #$42
+    beq magnet
+    cmp #$43
+    beq extraBall
     sec
     sbc #$31
     cmp #9
@@ -28,6 +32,14 @@ digit:
     cpy #8
     bne wait
     inx
+    jmp wait
+magnet:
+    ldx #2
+    bne powerup
+extraBall:
+    ldx #4
+powerup:
+    lda #0
     jmp wait
 idle:
     lda #0
@@ -62,37 +74,43 @@ frame: .byte 0
 .word Score.init, tick, Score.play, Score.sfx_owner
 tick:
     sta requests
-    stx ninth
+    stx requestsHi
     lsr requests
     bcc !+
-    jsr Score.tune5.effect_Launch
+    jsr Score.tune6.effect_Launch
 !:  lsr requests
     bcc !+
-    jsr Score.tune5.effect_PaddleHit
+    jsr Score.tune6.effect_PaddleHit
 !:  lsr requests
     bcc !+
-    jsr Score.tune6.effect_PaddlePower
+    jsr Score.tune7.effect_PaddlePower
 !:  lsr requests
     bcc !+
-    jsr Score.tune6.effect_BrickScore
+    jsr Score.tune7.effect_BrickScore
 !:  lsr requests
     bcc !+
-    jsr Score.tune7.effect_BallLost
+    jsr Score.tune8.effect_BallLost
 !:  lsr requests
     bcc !+
-    jsr Score.tune7.effect_PaddleShrink
+    jsr Score.tune8.effect_PaddleShrink
 !:  lsr requests
     bcc !+
-    jsr Score.tune8.effect_LevelStart
+    jsr Score.tune9.effect_LevelStart
 !:  lsr requests
     bcc !+
-    jsr Score.tune8.effect_PaddleGrow
-!:  lda ninth
-    beq !+
-    jsr Score.tune9.effect_ExtraLife
+    jsr Score.tune9.effect_PaddleGrow
+!:  lsr requestsHi
+    bcc !+
+    jsr Score.tune10.effect_ExtraLife
+!:  lsr requestsHi
+    bcc !+
+    jsr Score.tune11.effect_Magnet
+!:  lsr requestsHi
+    bcc !+
+    jsr Score.tune12.effect_ExtraBall
 !:  jmp Score.play
 requests: .byte 0
-ninth: .byte 0
+requestsHi: .byte 0
 
 *=$1800
 #import "score.asm"
