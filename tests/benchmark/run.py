@@ -136,8 +136,8 @@ def fixtures(work):
     gate = snapshots['gateseq', 1]
     assert [row[4] & 1 for row in gate[:6]] == [1, 1, 0, 1, 1, 0], 'gate loop'
     notes = snapshots['legato', 1]
-    assert word(notes[0], 0) != word(notes[25], 0) and all(row[4] & 1 for row in notes[:200]), 'legato'
-    assert not notes[200][4] & 1 and notes[201][4] & 1, 'retrigger'
+    assert word(notes[0], 0) != word(notes[25], 0) and all(row[4] & 1 for row in notes[:199]), 'legato'
+    assert not notes[199][4] & 1 and notes[200][4] & 1, 'retrigger'
     pitch = [word(row, 0) for row in snapshots['pitchseq', 1][:9]]
     assert pitch[0] == pitch[1] == pitch[4] == pitch[8] and pitch[2] > pitch[0] > pitch[6], 'pitch'
     pw = snapshots['pwseq', 1]

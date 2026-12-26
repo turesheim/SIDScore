@@ -14,6 +14,8 @@ import static org.junit.Assert.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -21,6 +23,48 @@ import org.junit.rules.TemporaryFolder;
 
 public class SIDScoreModuleExporterTest {
 	@Rule public TemporaryFolder temporaryFolder = new TemporaryFolder();
+
+	@Test
+	public void pitchSharingCountsCodeAndPreservesExactRegisterAndNoiseBytes() {
+		var first = channelWithDurations(3);
+		assertTrue(ModuleBank.sharedPitches(List.of(first)).isEmpty());
+		var pitches = ModuleBank.sharedPitches(List.of(first, channelWithDurations(5)));
+		assertEquals(1, pitches.size());
+		// Same note at different registers and same registers with noise set.
+		var rows = new ArrayList<>(first.dictionary().rows());
+		rows.add(List.of(4, 0, 1, 0, 0, 60));
+		rows.add(List.of(4, 0, 0, 0, 0, 188));
+		assertEquals(3, ModuleBank.sharedPitches(List.of(channel(rows), channelWithDurations(6))).size());
+	}
+
+	@Test
+	public void pitchIndexMustFitInOneByteAcrossAllVoices() {
+		var first = pitchChannel(0, 85);
+		var second = pitchChannel(85, 85);
+		assertEquals(256, ModuleBank.sharedPitches(List.of(first, second, pitchChannel(170, 86))).size());
+		assertTrue(ModuleBank.sharedPitches(List.of(first, second, pitchChannel(170, 87))).isEmpty());
+	}
+
+	private ModuleBank.Channel channelWithDurations(int count) {
+		var rows = new ArrayList<List<Integer>>();
+		for (int i = 1; i <= count; i++) rows.add(List.of(i, 0, 0, 0, 0, 60));
+		return channel(rows);
+	}
+
+	private ModuleBank.Channel pitchChannel(int start, int count) {
+		var rows = new ArrayList<List<Integer>>();
+		for (int pitch = start; pitch < start + count; pitch++) {
+			for (int duration = 1; duration <= 2; duration++) {
+				rows.add(List.of(duration, 0, pitch & 255, pitch >> 8, 0, 60));
+			}
+		}
+		return channel(rows);
+	}
+
+	private ModuleBank.Channel channel(List<List<Integer>> rows) {
+		var dictionary = new SIDScoreExporter.EventDictionary(rows, List.of(), true, "v1_");
+		return new ModuleBank.Channel(List.of(), dictionary, List.of(), List.of());
+	}
 
 	@Test
 	public void generatedModuleAssemblesAtTwoHostAddresses() throws Exception {

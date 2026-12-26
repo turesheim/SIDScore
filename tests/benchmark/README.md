@@ -41,15 +41,15 @@ Use `--prg /path/to/Ricochet.prg` to check an existing multi-tune export.
 The test identifies the selector and final control stores in the PRG.
 If the generated instruction sequence changes, check the trace points.
 
-For tunes 1 and 10 the monitor verifies the tune selected and timestamps
+For tunes 1, 4 and 10 the monitor verifies the tune selected and timestamps
 the final control writes to `$D404`, `$D40B` and `$D412` for 2,000 frames,
 including the loop restart. Each voice's 1,999 consecutive intervals must
-be within **±32 cycles** of 19,656 PAL cycles (about ±32.5 microseconds).
+be within **±8 cycles** of 19,656 PAL cycles (about ±8.1 microseconds).
 Within each frame, voices 1, 2 and 3 must be written in order within
 **32 cycles** from first to last. A single outlier, wrong selection or
 incomplete trace fails the command. VICE 3.10 measured maximum absolute
-interval errors of 21 cycles for the intro and 14 for the game across
-all three voices. Both tunes had a maximum span of 28 cycles.
+interval errors of 2 cycles across all three voices in the intro, high-score
+and in-game tunes. Each tune had a maximum span of 28 cycles.
 
 These are emulated CPU timestamps. Host execution speed and audio buffering
 are outside the measurement. The local VICE run includes raster interrupts
@@ -97,7 +97,7 @@ python3 tests/benchmark/audio_compare.py --ricochet --output /tmp/sidscore-audio
 
 The first run plays [a calibration score](audio.sidscore) through both
 renderers for the 6581 and 8580. Use `--model 8580` to select one model.
-The second adds one loop each of Ricochet tunes 1 and 10. Supply a new
+The second adds one loop each of Ricochet tunes 1, 4 and 10. Supply a new
 output directory to retain the PSID, raw WAVs, VICE log (when applicable) and aligned
 `levels.csv` files. Each Ricochet directory also contains `comparison.wav`
 with eight seconds of SRAP, half a second of silence and the same passage
@@ -202,9 +202,9 @@ and verifies that both bytes are restored. Initialization, the outer
 
 The [20% check](../../README.md#the-20-pal-frame-budget) applies to PSID
 playback alone. This stress test fails if a tick consumes a full nominal
-PAL frame. In the Ricochet run, tune 10 peaked at 1,976 cycles with no
-requests, 2,735 on the preparation burst and 3,451 under extreme load.
-The title preparation burst reached 3,865 cycles (19.66%). The runner
+PAL frame. In the Ricochet run, tune 10 peaked at 1,957 cycles with no
+requests, 2,677 on the preparation burst and 3,677 under extreme load.
+The title preparation burst reached 3,344 cycles (17.01%). The runner
 checks that the timing of voice 1’s final control write varies by less than
 one PAL raster line on quiet ticks in the baseline and title loop tests.
 Measure the complete IRQ

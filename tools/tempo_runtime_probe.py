@@ -22,15 +22,20 @@ def run(program):
     for tune, first_note_frames, total_frames in [(1, 25, 75), (2, 20, 60), (1, 25, 75)]:
         call(init, tune)
         held_gate = []
+        moving_gate = []
         moving_pitch = []
         for _ in range(total_frames + 1):
             call(play)
             held_gate.append(cpu.mem[0xD404] & 1)
+            moving_gate.append(cpu.mem[0xD40B] & 1)
             moving_pitch.append(bytes(cpu.mem[0xD407:0xD409]))
         assert held_gate == [1] * total_frames + [0], (tune, "Held note duration/gate", held_gate)
-        assert len(set(moving_pitch[:first_note_frames])) == 1, (tune, "Premature note change")
+        # The new pitch is loaded with the gate down one frame before the beat.
+        release = first_note_frames - 1
+        assert moving_gate == [1] * release + [0] + [1] * (total_frames - first_note_frames) + [0], (tune, moving_gate)
+        assert len(set(moving_pitch[:release])) == 1, (tune, "Premature note change")
         assert moving_pitch[first_note_frames] != moving_pitch[0], (tune, "Late note change")
-        assert len(set(moving_pitch[first_note_frames:total_frames])) == 1, (tune, "Unexpected note change")
+        assert len(set(moving_pitch[release:total_frames])) == 1, (tune, "Unexpected note change")
 
 
 if __name__ == "__main__":

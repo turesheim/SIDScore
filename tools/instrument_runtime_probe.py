@@ -27,9 +27,9 @@ def run(program):
             snapshots.append(bytes(cpu.mem[0xD400:0xD419]))
         for frame, wave, ad, sr, pw, routes in [
             (0, 0x40, 0x04, 0xA4, 0x0800, 3),
-            (26, 0x10, 0x23, 0x85, 0x0300, 2),
-            (51, 0x10, 0x00, 0xF0, 0x0800, 3),
-            (76, 0x40, 0x04, 0xA4, 0x0800, 3),
+            (25, 0x10, 0x23, 0x85, 0x0300, 2),
+            (50, 0x10, 0x00, 0xF0, 0x0800, 3),
+            (75, 0x40, 0x04, 0xA4, 0x0800, 3),
         ]:
             state = snapshots[frame]
             assert state[4] & 0xF1 == wave | 1, (frame, "wave/gate", state.hex())
@@ -37,9 +37,9 @@ def run(program):
             assert int.from_bytes(state[2:4], "little") == pw, (frame, "PW", state.hex())
             assert state[23] & 7 == routes, (frame, "routing", state.hex())
         # D4 + 12 semitones must exceed E4 even with vibrato active.
-        assert int.from_bytes(snapshots[26][:2], "little") > int.from_bytes(snapshots[51][:2], "little")
+        assert int.from_bytes(snapshots[25][:2], "little") > int.from_bytes(snapshots[50][:2], "little")
         # Each switch retriggers once, without adding time to the musical timeline.
-        assert [i for i, s in enumerate(snapshots) if not s[4] & 1] == [25, 50, 75, 100]
+        assert [i for i, s in enumerate(snapshots) if not s[4] & 1] == [24, 49, 74, 100]
         assert len({s[7:14] for s in snapshots[:100]}) == 1, "Other voice changed"
 
 

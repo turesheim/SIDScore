@@ -167,11 +167,11 @@ TUNE 4 {
   LOOP FOREVER
   TEMPO 125
   VOICE 1 comet:
-    O5 L8 D G B16 A16 G R D E G
-    A4 F#8 D R < A > D F#
+    O5 L8 D G B16 A16 G4 D8 E G
+    A4 F#8 D4 < A8 > D F#
     G E16 F#16 G B4 G8 E D
-    E4 C8 < G R A B > C
-    D G B16 A16 G R D G B
+    E4 C8 < G4 A8 B > C
+    D G B16 A16 G4 D8 G B
     > C4 < B8 A G E D C
     < B > D G A16 B16 A F# E D
     G4 echo D8 B G4 R4
@@ -183,7 +183,7 @@ TUNE 4 {
     G D > G < D G B > D < G
     C G > C < G C E G C
     G D G B D A > D < F#
-    G4 > D8 G < G4 R4
+    G D > G < D G B > D < F#
   VOICE 3 major:
     O3 L8 R G snap X major O3 G R G snap X R
     major O3 R D snap X major O3 D R D snap X R

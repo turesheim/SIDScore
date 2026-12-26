@@ -130,30 +130,36 @@ public final class FrameEventCompiler {
 			int freq = 0;
 			int ctrl = ctrlBase;
 			int baseNote = 0;
-			if (ev.type() == SIDScoreIR.TimedType.NOTE) {
-				SIDScoreIR.GateMode gate = ev.gateMode().orElse(SIDScoreIR.GateMode.RETRIG);
-				int midi = ev.pitchMidi().orElseThrow();
-				freq = freqRegFromMidi(midi, score.system());
-				baseNote = clampMidi(midi);
-				if ((changed || gate == SIDScoreIR.GateMode.RETRIG) && lastGateOn && frames > RETRIG_GAP_FRAMES) {
-					out.add(new FrameEvent(RETRIG_GAP_FRAMES, freq, ctrlBase, baseNote, instr));
-					frames -= RETRIG_GAP_FRAMES;
+			boolean noise = ev.type() == SIDScoreIR.TimedType.NOISE;
+			boolean sounding = noise || ev.type() == SIDScoreIR.TimedType.NOTE;
+			if (sounding) {
+				if (noise) {
+					freq = freqRegFromHz(NOISE_HZ, score.system());
+					baseNote = 0x80;
+					ctrl = 0x80 | (ctrlBase & 0x06);
+				} else {
+					int midi = ev.pitchMidi().orElseThrow();
+					freq = freqRegFromMidi(midi, score.system());
+					baseNote = clampMidi(midi);
 				}
-				ctrl |= 0x01;
-				lastGateOn = true;
-			} else if (ev.type() == SIDScoreIR.TimedType.NOISE) {
-				SIDScoreIR.GateMode gate = ev.gateMode().orElse(SIDScoreIR.GateMode.RETRIG);
-				freq = freqRegFromHz(NOISE_HZ, score.system());
-				baseNote = 0x80;
-				if ((changed || gate == SIDScoreIR.GateMode.RETRIG) && lastGateOn && frames > RETRIG_GAP_FRAMES) {
-					out.add(new FrameEvent(RETRIG_GAP_FRAMES, freq, ctrlBase, baseNote, instr));
-					frames -= RETRIG_GAP_FRAMES;
+				var gate = ev.gateMode().orElse(SIDScoreIR.GateMode.RETRIG);
+				if (lastGateOn && (changed || gate == SIDScoreIR.GateMode.RETRIG)) {
+					// Release before the beat so consecutive notes attack on the
+					// same frame as notes following a rest on another voice.
+					FrameEvent previous = out.getLast();
+					int held = previous.frames() - RETRIG_GAP_FRAMES;
+					if (held >= Math.max(1, previous.instrument().gateMin())) {
+						out.set(out.size() - 1, new FrameEvent(held, previous.freq(), previous.ctrl(),
+								previous.baseNote(), previous.instrument()));
+						out.add(new FrameEvent(RETRIG_GAP_FRAMES, freq, ctrlBase, baseNote, instr));
+					} else if (frames - RETRIG_GAP_FRAMES >= Math.max(1, instr.gateMin())) {
+						out.add(new FrameEvent(RETRIG_GAP_FRAMES, freq, ctrlBase, baseNote, instr));
+						frames -= RETRIG_GAP_FRAMES;
+					}
 				}
-				ctrl = 0x80 | (instr.sync() ? 0x02 : 0x00) | (instr.ring() ? 0x04 : 0x00) | 0x01;
-				lastGateOn = true;
-			} else {
-				lastGateOn = false;
+				ctrl |= 1;
 			}
+			lastGateOn = sounding;
 
 			while (frames > 0) {
 				int chunk = Math.min(frames, 0xFFFF);

@@ -52,13 +52,39 @@ public class InlineTempoTest {
 	}
 
 	@Test
+	public void attacksAfterNotesNoiseAndRestsAlign() {
+		var score = resolve("INSTR drum WAVE=NOISE ADSR=0,4,0,1\nVOICE 1 lead: C4 D4\nVOICE 2 lead: R4 D4\nVOICE 3 drum: X4 lead D4");
+		for (var voice : score.voices().values()) {
+			var events = FrameEventCompiler.compileVoice(voice, score);
+			int attack = FrameEventCompiler.eventIndex(events, 25);
+			assertEquals(0, events.get(attack - 1).ctrl() & 1);
+			assertEquals(1, events.get(attack).ctrl() & 1);
+			assertEquals(25, events.get(attack).frames());
+			if (attack > 1) {
+				assertEquals(events.get(attack).freq(), events.get(1).freq());
+				assertEquals(events.get(attack).ctrl() & ~1, events.get(1).ctrl());
+			}
+		}
+	}
+
+	@Test
+	public void minimumGateCanDeferReleaseUntilTheNextBeat() {
+		var score = resolve("INSTR held WAVE=PULSE ADSR=0,4,10,4 GATEMIN=3\nVOICE 1 held: C32 D4");
+		var events = FrameEventCompiler.compileVoice(score.voices().get(1), score);
+		assertEquals(3, events.get(0).frames());
+		assertEquals(0, events.get(1).ctrl() & 1);
+		assertEquals(1, events.get(1).frames());
+		assertEquals(24, events.get(2).frames());
+	}
+
+	@Test
 	public void splittingANoteAtTempoChangePreservesItsInitialAttack() {
 		var score = resolve("VOICE 1 lead: C4 C4 TEMPO 60 & C4");
 		var frames = FrameEventCompiler.compileVoice(score.voices().get(1), score);
-		assertEquals(25, frames.get(0).frames());
+		assertEquals(24, frames.get(0).frames());
 		assertEquals(1, frames.get(1).frames());
-		assertEquals(0, frames.get(1).ctrl() & 1); // Retrigger at the second note's original onset.
-		assertEquals(74, frames.get(2).frames()); // No retrigger at the tempo marker inside it.
+		assertEquals(0, frames.get(1).ctrl() & 1); // Release immediately before the next onset.
+		assertEquals(75, frames.get(2).frames()); // No retrigger at the tempo marker inside it.
 		assertEquals(1, frames.get(2).ctrl() & 1);
 	}
 

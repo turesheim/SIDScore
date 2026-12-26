@@ -168,11 +168,29 @@ public class PlaybackFidelityTest {
 	}
 
 	private void compare(Path source, int frames) throws Exception {
+		compare(parseScore(source), frames);
+	}
+
+	@Test public void ricochetHighScoreAcrossLoop() throws Exception {
+		var base = parseScore(ROOT.resolve("examples/games/Ricochet.sidscore"));
+		var song = base.songs().get(4);
+		var initials = new SIDScoreIR.ScoreIR(song.title(), base.author(), base.released(),
+				song.tempoBpm().orElseThrow(), base.timeSig(), base.system(), base.defaultSwing(),
+				base.tables(), base.instruments(), song.effects(), song.voices(),
+				java.util.Map.of(), java.util.Map.of(), song.loop());
+		compare(initials, 800); // 770 frames and the first 30 after restarting.
+	}
+
+	private SIDScoreIR.ScoreIR parseScore(Path source) throws Exception {
 		var parser = new SIDScoreParser(new CommonTokenStream(new SIDScoreLexer(CharStreams.fromPath(source))));
 		var builder = new ScoreBuildingListener(source);
 		ParseTreeWalker.DEFAULT.walk(builder, parser.file());
 		assertEquals(0, parser.getNumberOfSyntaxErrors());
-		var score = new SIDScoreIR.Resolver().resolve(builder.buildScoreIR()).timedScore();
+		return builder.buildScoreIR();
+	}
+
+	private void compare(SIDScoreIR.ScoreIR input, int frames) throws Exception {
+		var score = new SIDScoreIR.Resolver().resolve(input).timedScore();
 		boolean pal = score.system() == SIDScoreIR.VideoSystem.PAL;
 		double rate = pal ? 50.124542 : 60.098814;
 		float sr = 88200;

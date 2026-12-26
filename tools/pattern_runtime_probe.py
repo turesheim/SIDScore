@@ -160,7 +160,7 @@ def resident(directory):
     init, play = (int.from_bytes(sid[i:i+2], 'big') for i in (10, 12))
     psid = machine(sid[int.from_bytes(sid[6:8], 'big'):])
     prg = (directory / 'all.prg').read_bytes()
-    assert len(prg) < 13 * 1024 and len(sid) < 12 * 1024
+    assert len(prg) - 2 < 8192 and len(sid) - int.from_bytes(sid[6:8], 'big') - 2 < 8192
     selector = machine(prg)
     selector.mem[0x314:0x316] = bytes([0x31, 0xea])
     selector.mem[0xffe4] = selector.mem[0xea31] = 0x60  # GETIN, chained IRQ
@@ -178,7 +178,13 @@ def resident(directory):
             assert selector.step()
         raise AssertionError('selector did not return to GETIN')
 
-    assert not key(0x0810, '0')
+    # Exercise all selector rows, including the stream crossing 256 bytes.
+    for invalid in ('0', ':', '@', 'B'):
+        assert not key(0x0810, invalid)
+        for i, code in enumerate(b'123456789\x01'):
+            offset = (6 + i) * 40 + 1
+            assert selector.mem[0x400 + offset] == code
+            assert selector.mem[0xd800 + offset] == (7 if i == 0 else 15)
     # Restart at the GETIN call after simulating each IRQ from a fresh stack.
     wait = 0x0813
     for index in [*range(10), 4, 0]:

@@ -22,7 +22,8 @@ class Player:
                 or not self.count or len(image) < 3):
             raise ValueError(f'{path}: expected VBI playback, embedded load address and PAL or NTSC')
         start = word(image, 0)
-        end = start + len(image) - 2
+        self.ram = len(image) - 2
+        end = start + self.ram
         if end > 65536 or not all(start <= addr < end for addr in (self.init, self.play)):
             raise ValueError(f'{path}: invalid image or entry point')
         self.cpu = machine(image)
@@ -38,12 +39,18 @@ def profile(path, frames, tune=None, reference=None, limit=None):
     system, line, lines = ('PAL', 63, 312) if player.clock == 1 else ('NTSC', 65, 263)
     budget = line * lines
     print(f'{system}, {budget} cycles/frame, {frames} frames/tune, play calls only')
+    delta = f' ({player.ram - baseline.ram:+d} vs reference)' if baseline else ''
+    print(f'Image RAM: {player.ram} bytes{delta}')
     over = False
     for number in [tune] if tune else range(1, player.count + 1):
+        reference_costs = []
+
         def checked_call(entry, frame):
             writes = call(player.cpu, getattr(player, entry), number - 1 if entry == 'init' else 0)
             if baseline:
                 expected = call(baseline.cpu, getattr(baseline, entry), number - 1 if entry == 'init' else 0)
+                if entry == 'play':
+                    reference_costs.append(baseline.cpu.cpucycles)
                 if writes != expected:
                     index = next((i for i, pair in enumerate(zip(writes, expected)) if pair[0] != pair[1]),
                                  min(len(writes), len(expected)))
@@ -56,9 +63,11 @@ def profile(path, frames, tune=None, reference=None, limit=None):
         checked_call('init', 0)
         costs = [checked_call('play', frame) for frame in range(1, frames + 1)]
         typical, peak = median(costs), max(costs)
+        delta = (f' (vs reference: median {typical - median(reference_costs):+g}, '
+                 f'peak {peak - max(reference_costs):+d} cycles)') if baseline else ''
         print(f'Tune {number}: median {typical:g} cycles ({100*typical/budget:.2f}%), '
               f'peak {peak} cycles ({100*peak/budget:.2f}%, {peak/line:.1f} lines) '
-              f'at frame {costs.index(peak)+1}')
+              f'at frame {costs.index(peak)+1}{delta}')
         over |= limit is not None and 100 * peak > limit * budget
     if baseline:
         print('All ordered SID writes match the reference.')

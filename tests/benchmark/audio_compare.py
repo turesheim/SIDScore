@@ -282,7 +282,7 @@ def report(model, tune, srap, resid, directory=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--model', choices=['6581', '8580'], help='default: both models')
-    parser.add_argument('--ricochet', action='store_true', help='also compare one loop of tunes 1 and 10')
+    parser.add_argument('--ricochet', action='store_true', help='also compare one loop of tunes 1, 4 and 10')
     parser.add_argument('--vsid', nargs='?', const='vsid', default=os.environ.get('SIDSCORE_VSID'),
                         help='use VICE vsid for comparison instead of reSIDfp')
     parser.add_argument('--output', type=Path, help='new directory for paired WAV files, PSIDs and logs')
@@ -297,7 +297,7 @@ def main():
             root = args.output.resolve()
             root.mkdir(parents=True)
         for model in [args.model] if args.model else ['6581', '8580']:
-            for tune in [0, 1, 10] if args.ricochet else [0]:
+            for tune in [0, 1, 4, 10] if args.ricochet else [0]:
                 directory = root / f'{model}-{tune or "calibration"}'
                 audio = capture(directory, Path(vsid).resolve() if vsid else None, model, tune, binary)
                 report(model, tune, *audio, directory=directory if args.output else None)
