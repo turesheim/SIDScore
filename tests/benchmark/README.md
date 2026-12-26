@@ -125,7 +125,19 @@ updated together.
 | Sustain 8 (%) | 53.4 | 50.5 | 53.5 |
 | Pulse ratio (%) | 86.4 | 86.4 | 86.4 |
 | Noise (%) | 93.9 | 94.6 | 94.6 |
-| Low-pass at `$0400`, resonance 2 (%) | 96.1 | 65.7 | 100.7 |
+| Low-pass at `$0400`, resonance 2 (%) | 96.8 | 65.7 | 100.7 |
+| Maximum attack interval error (ms) | 10 | 10 | 10 |
+| Low-pass at `$07FF`, resonance 0 (%) | 98.5 | 65.0 | 100.4 |
+| Following unfiltered saw (%) | 100.1 | 91.0 | 99.6 |
+
+Eight repeated eighth notes test retriggering at 250 ms intervals. An attack
+must reach half the reference level for two consecutive 10 ms blocks.
+The detector rearms below 40%. The run fails if it misses or adds attacks.
+The interval error includes PAL frame rounding and measurement resolution.
+
+The final two notes check filter stability at maximum cutoff and recovery
+when the filter is bypassed. Both must reach half the reference RMS level.
+This catches a filter instability that previously silenced the rest of the score.
 
 A failed capture, silent reference, missing envelope crossing or A4 outside
 440 ±2 Hz fails the run. The other measurements are diagnostic. This test

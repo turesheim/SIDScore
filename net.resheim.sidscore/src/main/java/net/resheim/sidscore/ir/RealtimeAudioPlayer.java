@@ -2681,10 +2681,8 @@ public final class RealtimeAudioPlayer {
 		private double sampleRemainder = 0.0;
 		private boolean holding = false;
 
-		private double low = 0.0;
-		private double band = 0.0;
-		private double f = 0.0;
-		private double q = 1.0;
+		private double lowState, bandState;
+		private double g, dampingPlusG, normalization;
 
 		int cutoff() { return cutoff; }
 		int resonance() { return resonance; }
@@ -2762,10 +2760,13 @@ public final class RealtimeAudioPlayer {
 			}
 			advanceSeq(sr);
 
-			// State-variable filter (Chamberlin)
-			low += f * band;
-			double high = input - low - q * band;
-			band += f * high;
+			// Trapezoidal state-variable filter. Solve the feedback loop
+			// before advancing both integrators, even at maximum cutoff.
+			double high = (input - lowState - dampingPlusG * bandState) * normalization;
+			double band = bandState + g * high;
+			double low = lowState + g * band;
+			bandState = 2.0 * band - bandState;
+			lowState = 2.0 * low - lowState;
 
 			double out = 0.0;
 			int count = 0;
@@ -2834,13 +2835,10 @@ public final class RealtimeAudioPlayer {
 		private void updateCoeffs(float sr) {
 			double cutoffHz = cutoffToHz(cutoff);
 			cutoffHz = Math.min(cutoffHz, sr * 0.45);
-			if (cutoffHz <= 0.0) {
-				f = 0.0;
-				return;
-			}
-			f = 2.0 * Math.sin(Math.PI * cutoffHz / sr);
-			double resNorm = clampRes(resonance) / 15.0;
-			q = 2.0 - 1.5 * resNorm; // 0.5..2.0 (higher resonance -> lower damping)
+			g = Math.tan(Math.PI * cutoffHz / sr);
+			double damping = 2.0 - 1.5 * clampRes(resonance) / 15.0;
+			dampingPlusG = damping + g;
+			normalization = 1.0 / (1.0 + g * dampingPlusG);
 		}
 
 		private static int clampCutoff(int v) {
