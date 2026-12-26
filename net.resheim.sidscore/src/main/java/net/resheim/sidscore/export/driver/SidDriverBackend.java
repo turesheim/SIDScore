@@ -38,6 +38,11 @@ public interface SidDriverBackend {
 	 */
 	void writeAsm(SIDScoreIR.TimedScore score, Path outAsm, boolean installIrq) throws IOException;
 
+	/** Standalone programs may place code freely when no selector or PSID needs fixed addresses. */
+	default void writeStandaloneAsm(SIDScoreIR.TimedScore score, Path outAsm) throws IOException {
+		writeAsm(score, outAsm, true);
+	}
+
 	/**
 	 * Address metadata used when wrapping assembled PRG as PSID.
 	 */

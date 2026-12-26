@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
@@ -51,7 +52,7 @@ import java.util.stream.Collectors;
 
   private static final String DEFAULT_DRIVER = "sidscore";
   private static final String USAGE = "Usage: java SIDScoreCLI <file.sidscore> [--stitch <more.sidscore>]... "
-      + "[--wav <out.wav> [--loops <passes>]] [--asm <out.asm>] [--prg <out.prg>] [--sid <out.sid>] [--tune <n>] "
+      + "[--wav <out.wav> [--loops <passes>]] [--asm <out.asm>] [--module-asm <include.asm>] [--prg <out.prg>] [--sid <out.sid>] [--tune <n>] "
       + "[--single-tune] [--driver <id>] [--list-drivers] "
       + "[--sid-model <6581|8580>] [--sid-waveforms <path>] [--midi] [--midi-device <index|name>] "
       + "[--midi-map <voice:channel,...>] [--list-midi-devices] [--no-play]\n"
@@ -90,6 +91,7 @@ import java.util.stream.Collectors;
     Path sourcePath = Path.of(args[0]);
     Path wavOut = null;
     Path asmOut = null;
+    Path moduleOut = null;
     Path prgOut = null;
     Path sidOut = null;
     Path sidWaveforms = null;
@@ -127,12 +129,14 @@ import java.util.stream.Collectors;
           }
           wavOut = Path.of(args[++i]);
         }
-        case "--asm" -> {
+        case "--asm", "--module-asm" -> {
+          boolean include = args[i].equals("--module-asm");
           if (i + 1 >= args.length) {
             System.err.println(USAGE);
             System.exit(2);
           }
-          asmOut = Path.of(args[++i]);
+          if (include) moduleOut = Path.of(args[++i]);
+          else asmOut = Path.of(args[++i]);
         }
         case "--prg" -> {
           if (i + 1 >= args.length) {
@@ -232,8 +236,8 @@ import java.util.stream.Collectors;
       }
     }
 
-    if (singleTune && (!stitchInputs.isEmpty() || (sidOut == null && asmOut == null && prgOut == null))) {
-      System.err.println("--single-tune requires --sid, --asm or --prg and is incompatible with --stitch");
+    if (singleTune && (!stitchInputs.isEmpty() || (sidOut == null && asmOut == null && prgOut == null && moduleOut == null))) {
+      System.err.println("--single-tune requires --sid, --asm, --module-asm or --prg and is incompatible with --stitch");
       System.exit(2);
     }
     if (!stitchInputs.isEmpty()) {
@@ -245,7 +249,7 @@ import java.util.stream.Collectors;
         System.err.println("--stitch requires --no-play");
         System.exit(2);
       }
-      if (asmOut != null || prgOut != null || wavOut != null) {
+      if (moduleOut != null || asmOut != null || prgOut != null || wavOut != null) {
         System.err.println("--stitch is only supported for SID export");
         System.exit(2);
       }
@@ -260,7 +264,7 @@ import java.util.stream.Collectors;
       System.exit(2);
     }
 
-    if (noPlay && wavOut == null && asmOut == null && prgOut == null && sidOut == null) {
+    if (noPlay && moduleOut == null && wavOut == null && asmOut == null && prgOut == null && sidOut == null) {
       System.err.println("--no-play requires an output option (e.g. --wav, --asm, --prg, --sid)");
       System.exit(2);
     }
@@ -272,7 +276,7 @@ import java.util.stream.Collectors;
     SIDScoreIR.TimedScore timed = baseTimed;
     boolean bundle = !singleTune && (!scoreIR.subtunes().isEmpty() || !scoreIR.songs().isEmpty() || !stitchInputs.isEmpty());
     boolean wholeScoreProgramExport = bundle
-        && (prgOut != null || (asmOut != null && sidOut == null));
+        && (prgOut != null || asmOut != null);
     boolean sidBundleOnlySelection = selectedTune > 1 && sidOut != null && bundle
         && !wholeScoreProgramExport && asmOut == null && wavOut == null && noPlay;
     if (selectedTune > 1 && !sidBundleOnlySelection && !wholeScoreProgramExport) {
@@ -297,7 +301,7 @@ import java.util.stream.Collectors;
     }
     List<String> sidBundleSources = new ArrayList<>();
     List<SIDScoreIR.TimedScore> sidBundleTunes = new ArrayList<>();
-    if (bundle && (sidOut != null || wholeScoreProgramExport)) {
+    if (bundle && (moduleOut != null || sidOut != null || wholeScoreProgramExport)) {
       Map<Integer, SIDScoreIR.TimedScore> inlineSongs = new TreeMap<>();
       for (var entry : scoreIR.songs().entrySet()) {
         int number = entry.getKey();
@@ -358,23 +362,43 @@ import java.util.stream.Collectors;
     }
 
     System.out.println("Source: " + sourcePath);
-    printScoreSummary(scoreIR, timed, selectedTune, sidBundleTunes);
+    SIDScoreExporter exporter = new SIDScoreExporter();
+    var summaryTune = selectedTune <= sidBundleTunes.size() ? sidBundleTunes.get(selectedTune - 1) : timed;
+    printScoreSummary(scoreIR, summaryTune, selectedTune, sidBundleTunes);
+    if ("sidscore".equalsIgnoreCase(driver.id())) {
+      var parts = exporter.scoreParts(summaryTune);
+      var stats = parts.totals();
+      System.out.println("Score parts: " + parts.totals().scoreBytes() + " bytes for tune " + selectedTune
+          + " (V1/V2/V3 " + parts.voiceBytes() + ", shared dictionary " + parts.dictionaryBytes()
+          + ", tables " + parts.totals().tableBytes() + ")");
+      System.out.println("Score Data: voice-events=" + stats.voiceEventBytes() + " bytes (raw "
+          + stats.rawVoiceEventBytes() + ", saved " + stats.voiceEventBytesSaved() + "), tables="
+          + stats.tableBytes() + " bytes");
+    }
 
+    if (moduleOut != null) {
+      if (!"sidscore".equalsIgnoreCase(driver.id())) throw new IllegalArgumentException("--module-asm requires the sidscore driver");
+      if (moduleOut.equals(asmOut) || (prgOut != null && asmOut == null && moduleOut.equals(withExtension(prgOut, ".asm")))
+          || (sidOut != null && sidBundleTunes.isEmpty() && moduleOut.equals(withExtension(sidOut, ".asm")))) {
+        throw new IllegalArgumentException("Use a distinct --module-asm output path, for example music.module.asm");
+      }
+      Files.writeString(moduleOut, exporter.toModuleAsm(sidBundleTunes.isEmpty() ? List.of(timed) : sidBundleTunes, "Score"));
+      System.out.println("ASM include: " + moduleOut + " (Score.init, Score.play)");
+    }
     if (asmOut != null || prgOut != null || sidOut != null) {
-      SIDScoreExporter exporter = new SIDScoreExporter();
       System.out.println("Driver: " + driver.id() + " (" + driver.description() + ")");
 
       Path asmForPrg = null;
       Path asmForSid = null;
-      Path compiledProgram = null;
+      OptionalInt coreBytes = OptionalInt.empty();
       boolean prgBundleExport = prgOut != null && !sidBundleTunes.isEmpty();
-      boolean asmOnlyPrgBundleExport = asmOut != null && prgOut == null && sidOut == null && !sidBundleTunes.isEmpty();
+      boolean asmOnlyPrgBundleExport = asmOut != null && prgOut == null && !sidBundleTunes.isEmpty();
 
       if (sidOut != null && sidBundleTunes.isEmpty()) {
         asmForSid = asmOut != null ? asmOut : withExtension(sidOut, ".asm");
       }
       if (prgOut != null) {
-        if (asmOut != null && sidOut != null) {
+        if (asmOut != null && asmForSid != null) {
           asmForPrg = withExtension(prgOut, ".asm");
         } else {
           asmForPrg = asmOut != null ? asmOut : withExtension(prgOut, ".asm");
@@ -384,13 +408,13 @@ import java.util.stream.Collectors;
           && asmForSid.equals(asmForPrg)) {
         asmForSid = withExtension(sidOut, ".sid.asm");
       }
-      if (asmOut != null && prgOut == null && sidOut == null) {
+      if (asmOut != null && prgOut == null && asmForSid == null) {
         asmForPrg = asmOut;
       }
 
       if (asmForPrg != null && !prgBundleExport && !asmOnlyPrgBundleExport) {
         deleteIfExists(asmForPrg);
-        driver.writeAsm(timed, asmForPrg, true);
+        driver.writeStandaloneAsm(timed, asmForPrg);
         System.out.println("ASM: " + asmForPrg);
       }
       if (asmForSid != null && (asmForPrg == null || !asmForSid.equals(asmForPrg))) {
@@ -413,18 +437,17 @@ import java.util.stream.Collectors;
           writePrgSelectorBundle(driver, exporter, sidBundleTunes, sidBundleSources, asmForPrg, prgForPrg);
           System.out.println("ASM: " + asmForPrg);
           System.out.println("PRG: " + prgForPrg + " tunes=" + sidBundleTunes.size());
-          compiledProgram = prgForPrg;
         } else {
           if (asmForPrg == null) {
             asmForPrg = withExtension(prgForPrg, ".asm");
             deleteIfExists(asmForPrg);
-            driver.writeAsm(timed, asmForPrg, true);
+            driver.writeStandaloneAsm(timed, asmForPrg);
             System.out.println("ASM: " + asmForPrg);
           }
           deleteIfExists(prgForPrg);
-          exporter.assemble(asmForPrg, prgForPrg);
+          coreBytes = exporter.assembleWithCoreSize(asmForPrg, prgForPrg);
           System.out.println("PRG: " + prgForPrg);
-          compiledProgram = prgForPrg;
+          printProgramStats(driver, exporter, timed, prgForPrg, coreBytes);
         }
       }
 
@@ -448,47 +471,53 @@ import java.util.stream.Collectors;
           }
           if (prgForPrg == null || !prgForSid.equals(prgForPrg)) {
             deleteIfExists(prgForSid);
-            exporter.assemble(asmForSid, prgForSid);
+            coreBytes = exporter.assembleWithCoreSize(asmForSid, prgForSid);
             System.out.println("PRG (SID): " + prgForSid);
           }
-          compiledProgram = prgForSid;
           deleteIfExists(sidOut);
           exporter.writeSid(prgForSid, timed, sidOut, sidModel, driver.psidAddresses());
           System.out.println("SID: " + sidOut);
+          printProgramStats(driver, exporter, timed, prgForSid, coreBytes);
+          System.out.println("SID Size: " + Files.size(sidOut) + " bytes");
         } else {
           if (selectedTune > sidBundleTunes.size()) {
             System.err.println("TUNE " + selectedTune + " is not defined");
             System.exit(2);
             return;
           }
-          Path bundleDir = Files.createTempDirectory("sidscore-bundle-");
-          List<Path> tunePrgs = new ArrayList<>();
-          try {
-            for (int i = 0; i < sidBundleTunes.size(); i++) {
-              SIDScoreIR.TimedScore tune = sidBundleTunes.get(i);
-              Path tuneAsm = bundleDir.resolve("tune-" + (i + 1) + ".asm");
-              Path tunePrg = bundleDir.resolve("tune-" + (i + 1) + ".prg");
-              driver.writeAsm(tune, tuneAsm, false);
-              exporter.assemble(tuneAsm, tunePrg);
-              tunePrgs.add(tunePrg);
-              System.out.println("SID Tune " + (i + 1) + ": " + sidBundleSources.get(i));
-            }
-            deleteIfExists(sidOut);
-            exporter.writeSidBundle(tunePrgs, sidBundleTunes, sidOut, sidModel, driver.psidAddresses(), selectedTune);
+          if ("sidscore".equalsIgnoreCase(driver.id()) && exporter.supportsResidentBundle(sidBundleTunes)) {
+            var stats = exporter.writeResidentSid(sidBundleTunes, sidOut, sidModel, selectedTune);
             System.out.println("SID (bundle): " + sidOut + " tunes=" + sidBundleTunes.size());
-            if (Files.exists(sidOut)) {
-              System.out.println("SID Size: " + Files.size(sidOut) + " bytes");
+            System.out.println("SID Size: " + Files.size(sidOut) + " bytes");
+            printResidentStats("SID", stats);
+          } else {
+            Path bundleDir = Files.createTempDirectory("sidscore-bundle-");
+            List<Path> tunePrgs = new ArrayList<>();
+            try {
+              for (int i = 0; i < sidBundleTunes.size(); i++) {
+                SIDScoreIR.TimedScore tune = sidBundleTunes.get(i);
+                Path tuneAsm = bundleDir.resolve("tune-" + (i + 1) + ".asm");
+                Path tunePrg = bundleDir.resolve("tune-" + (i + 1) + ".prg");
+                driver.writeAsm(tune, tuneAsm, false);
+                var size = exporter.assembleWithCoreSize(tuneAsm, tunePrg);
+                tunePrgs.add(tunePrg);
+                System.out.println("SID Tune " + (i + 1) + ": " + sidBundleSources.get(i));
+                printTuneParts(driver, exporter, tune, size, prgImageBytes(tunePrg));
+              }
+              deleteIfExists(sidOut);
+              exporter.writeSidBundle(tunePrgs, sidBundleTunes, sidOut, sidModel, driver.psidAddresses(), selectedTune);
+              System.out.println("SID (bundle): " + sidOut + " tunes=" + sidBundleTunes.size());
+              if (Files.exists(sidOut)) {
+                System.out.println("SID Size: " + Files.size(sidOut) + " bytes");
+                // PSID data offset is big endian. The embedded PRG starts with a little-endian load address.
+                byte[] sid = Files.readAllBytes(sidOut);
+                int offset = ((sid[6] & 255) << 8) | (sid[7] & 255);
+                printMemory("SID image", (sid[offset] & 255) | ((sid[offset + 1] & 255) << 8), sid.length - offset - 2);
+              }
+            } finally {
+              deleteRecursively(bundleDir);
             }
-          } finally {
-            deleteRecursively(bundleDir);
           }
-        }
-      }
-      if (compiledProgram != null && Files.exists(compiledProgram)) {
-        if (prgBundleExport) {
-          printProgramBundleStats(driver, compiledProgram, sidBundleTunes.size(), sidOut);
-        } else {
-          printProgramStats(driver, exporter, timed, compiledProgram, sidOut);
         }
       }
       System.out.println();
@@ -721,7 +750,13 @@ import java.util.stream.Collectors;
     }
     deleteIfExists(outAsm);
     deleteIfExists(outPrg);
+    if ("sidscore".equalsIgnoreCase(driver.id()) && exporter.supportsResidentBundle(tunes)) {
+      var stats = exporter.writeResidentPrg(tunes, outAsm, outPrg);
+      if (outPrg != null) printResidentStats("PRG", stats);
+      return;
+    }
     Path bundleDir = Files.createTempDirectory("sidscore-prg-selector-");
+    List<OptionalInt> cores = new ArrayList<>();
     List<Path> tunePrgs = new ArrayList<>();
     try {
       for (int i = 0; i < tunes.size(); i++) {
@@ -729,13 +764,16 @@ import java.util.stream.Collectors;
         Path tuneAsm = bundleDir.resolve("tune-" + (i + 1) + ".asm");
         Path tunePrg = bundleDir.resolve("tune-" + (i + 1) + ".prg");
         driver.writeAsm(tune, tuneAsm, true);
-        exporter.assemble(tuneAsm, tunePrg);
+        var core = exporter.assembleWithCoreSize(tuneAsm, tunePrg);
+        cores.add(core);
         tunePrgs.add(tunePrg);
         String source = i < sources.size() ? sources.get(i) : "TUNE " + (i + 1);
         System.out.println("PRG Tune " + (i + 1) + ": " + source);
+        if (outPrg == null) printTuneParts(driver, exporter, tune, core, prgImageBytes(tunePrg));
       }
       if (outPrg != null) {
-        exporter.writePrgBundle(tunePrgs, tunes, outAsm, outPrg, driver.psidAddresses());
+        var stats = exporter.writePrgBundleWithStats(tunePrgs, tunes, outAsm, outPrg, driver.psidAddresses());
+        printProgramBundleStats(driver, exporter, outPrg, tunes, cores, stats);
       } else {
         exporter.writePrgBundleAsm(tunePrgs, tunes, outAsm, driver.psidAddresses());
       }
@@ -876,46 +914,77 @@ import java.util.stream.Collectors;
     return selector == null || selector.isBlank() ? "<default>" : selector;
   }
 
-  private static void printProgramStats(SidDriverBackend driver,
-                                        SIDScoreExporter exporter,
-                                        SIDScoreIR.TimedScore timed,
-                                        Path prgPath,
-                                        Path sidPath) throws Exception {
-    long imageBytes = prgImageBytes(prgPath);
-    int loadAddress = (int) ((read16le(prgPath) & 0xFFFF));
-    System.out.println("Compiled With Driver: " + driver.id());
-    System.out.println("Program Size: " + imageBytes + " bytes (load $" + hex4(loadAddress) + ")");
-
-    if ("sidscore".equalsIgnoreCase(driver.id())) {
-      SIDScoreExporter.ProgramStats stats = exporter.estimateProgramStats(timed);
-      long scoreBytes = stats.scoreBytes();
-      long driverBytes = Math.max(0L, imageBytes - scoreBytes);
-      System.out.println("Size Split: driver~" + driverBytes + " bytes, score~" + scoreBytes + " bytes");
-      System.out.println("Score Data: voice-events=" + stats.voiceEventBytes() + " bytes (raw "
-          + stats.rawVoiceEventBytes() + ", saved " + stats.voiceEventBytesSaved() + "), tables="
-          + stats.tableBytes() + " bytes");
-      System.out.println("Driver Data: note-freq-table=" + stats.noteFreqTableBytes() + " bytes");
-    } else {
-      System.out.println("Size Split: unavailable for backend '" + driver.id() + "'");
+  private static void printResidentStats(String format, SIDScoreExporter.BundleStats stats) {
+    printMemory(format + " image", stats.load(), stats.bytes());
+    System.out.printf("Resident module: %d bytes, %s wrapper: %d bytes%n",
+        stats.module(), format, stats.bytes() - stats.module());
+    if (stats.music() >= 0) {
+      System.out.printf("  Runtime player: %d bytes, music data: %d bytes, effect data: %d bytes%n",
+          stats.module() - stats.music() - stats.effects(), stats.music(), stats.effects());
     }
-
-    if (sidPath != null && Files.exists(sidPath)) {
-      System.out.println("SID Size: " + Files.size(sidPath) + " bytes");
-    }
+    System.out.printf("Runtime RAM: %d bytes (resident image)%n", stats.bytes());
   }
 
-  private static void printProgramBundleStats(SidDriverBackend driver,
-                                              Path prgPath,
-                                              int tuneCount,
-                                              Path sidPath) throws Exception {
-    long imageBytes = prgImageBytes(prgPath);
-    int loadAddress = (int) ((read16le(prgPath) & 0xFFFF));
-    System.out.println("Compiled With Driver: " + driver.id());
-    System.out.println("Program Size: " + imageBytes + " bytes (load $" + hex4(loadAddress) + ")");
-    System.out.println("PRG Selector: tunes=" + tuneCount + ", bundled player images with C64-side tune selection");
-    if (sidPath != null && Files.exists(sidPath)) {
-      System.out.println("SID Size: " + Files.size(sidPath) + " bytes");
+  private static void printMemory(String name, int start, long bytes) {
+    long end = start + bytes - 1;
+    System.out.printf("%s RAM: %d bytes ($%04X-$%04X)%s%n", name, bytes, start, end,
+        end > 0xffff ? " exceeds C64 address space" : "");
+  }
+
+  private static void printTuneParts(SidDriverBackend driver, SIDScoreExporter exporter,
+                                     SIDScoreIR.TimedScore tune, OptionalInt core, long imageBytes) {
+    if (!"sidscore".equalsIgnoreCase(driver.id()) || core.isEmpty()) {
+      System.out.println("  Runtime player size unavailable for " + driver.id());
+      return;
     }
+    var stats = exporter.estimateProgramStats(tune);
+    int player = core.getAsInt() - stats.scoreBytes();
+    String table = stats.noteFreqTableBytes() == 0 ? "" : " and " + stats.noteFreqTableBytes() + "-byte frequency table";
+    System.out.printf("  Runtime player: %d bytes (includes state%s)%n", player, table);
+    System.out.printf("  Score: %d bytes (events %d, tables %d), player + score: %d bytes%n",
+        stats.scoreBytes(), stats.voiceEventBytes(), stats.tableBytes(), core.getAsInt());
+    System.out.printf("  Launch, IRQ, display and padding: %d bytes%n", imageBytes - core.getAsInt());
+  }
+
+  private static long printImage(SidDriverBackend driver, Path prgPath) throws Exception {
+    long bytes = prgImageBytes(prgPath);
+    int load = read16le(prgPath);
+    System.out.println("Compiled With Driver: " + driver.id());
+    System.out.println("Program Size: " + bytes + " bytes (load $" + hex4(load) + ")");
+    printMemory("Loaded image", load, bytes);
+    return bytes;
+  }
+
+  private static void printProgramStats(SidDriverBackend driver, SIDScoreExporter exporter,
+                                        SIDScoreIR.TimedScore timed, Path prgPath, OptionalInt core) throws Exception {
+    long bytes = printImage(driver, prgPath);
+    printTuneParts(driver, exporter, timed, core, bytes);
+  }
+
+  private static void printProgramBundleStats(SidDriverBackend driver, SIDScoreExporter exporter, Path path,
+                                              List<SIDScoreIR.TimedScore> tunes, List<OptionalInt> cores,
+                                              SIDScoreExporter.SelectorStats stats) throws Exception {
+    long bytes = printImage(driver, path);
+    int packed = 0, largest = 0;
+    System.out.println("PRG Selector: tunes=" + tunes.size());
+    for (int i = 0; i < tunes.size(); i++) {
+      var part = stats.tunes().get(i);
+      packed += part.packedBytes();
+      largest = Math.max(largest, part.unpackedBytes());
+      String base = part.baseTune() == 0 ? "" : " (delta from tune " + part.baseTune() + ")";
+      System.out.printf("Tune %d: %d packed bytes%s, %d bytes unpacked%n",
+          i + 1, part.packedBytes(), base, part.unpackedBytes());
+      printTuneParts(driver, exporter, tunes.get(i), cores.get(i), part.unpackedBytes());
+    }
+    // The loader moves whole pages from $0900. Only one unpacked tune is resident.
+    int loader = 0x0900 - read16le(path);
+    long relocated = bytes - loader;
+    long pages = (relocated + 255) & ~255L;
+    System.out.printf("PRG parts: loader %d, selector %d, packed tunes %d bytes%n",
+        loader, relocated - packed, packed);
+    printMemory("Unpacked tune slot", stats.copyAddress(), largest);
+    printMemory("Relocated selector and packed tunes", stats.selectorAddress(), pages);
+    System.out.printf("Runtime RAM: %d bytes (largest tune + page-rounded selector)%n", largest + pages);
   }
 
   private static long prgImageBytes(Path prgPath) throws Exception {

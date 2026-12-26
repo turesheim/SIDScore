@@ -67,6 +67,30 @@ public class SIDScorePlayerServerExportTest {
 			  O4 L8 C D
 			""";
 
+	@Test public void wholeScoreExportsUseEditorBufferAndSelectedSidStart() throws Exception {
+		Path dir = Files.createTempDirectory("sidscore-srap-bundle-");
+		try (ServerHarness server = ServerHarness.start()) {
+			server.hello();
+			Path source = dir.resolve("test.sidscore");
+			String text = SOURCE + "\nTUNE 2 { VOICE 1 lead: E4 }\n";
+			for (int format : new int[] {1, 2, 4, 5}) {
+				Path file = dir.resolve("out-" + format);
+				assertExport(server, source, source.toUri().toString(), file, format, text, 2);
+				if (format == 4) {
+					byte[] sid = Files.readAllBytes(file);
+					assertEquals(2, sid[15]);
+					assertEquals(2, sid[17]);
+				} else if (format == 1 || format == 5) {
+					String asm = Files.readString(file);
+					assertTrue(asm.contains(".namespace Score"));
+					assertEquals(format == 1, asm.contains("install_irq:"));
+				}
+			}
+		} finally {
+			deleteRecursively(dir);
+		}
+	}
+
 	@Test
 	public void exportSourceWritesAsmPrgSidAndWavOverSrap() throws Exception {
 		Path workDir = Files.createTempDirectory("sidscore-srap-export-test-");
@@ -135,8 +159,8 @@ public class SIDScorePlayerServerExportTest {
 				String asm = Files.readString(asmPath);
 				assertTrue(asm.contains("jsr v1_vibseq_update"));
 				assertTrue(asm.contains("v1_vibseq_reset:"));
-				assertTrue(asm.contains("adc v1_vib_off"));
-				assertTrue(asm.contains("// VIBSEQ generated fine pitch tables (signed SID frequency deltas)"));
+				assertTrue(asm.contains("jsr vib_scale"));
+				assertTrue(asm.contains("// vib_table_0: relative rate"));
 				assertTrue(asm.contains("vib_table_0_loop:"));
 			}
 		} finally {
@@ -158,7 +182,7 @@ public class SIDScorePlayerServerExportTest {
 				assertExport(server, sourcePath, sourcePath.toUri().toString(), asmPath, 1, SOURCE_WITH_VIBRATO);
 				String asm = Files.readString(asmPath);
 				assertTrue(asm.contains("jsr v1_vibseq_update"));
-				assertTrue(asm.contains("// vib_table_0: ref MIDI 60 delay 4 rate 16 amp 64 inc 0"));
+				assertTrue(asm.contains("// vib_table_0: relative rate 16 amp 64 inc 0"));
 				assertTrue(asm.contains("vib_table_0_loop:"));
 			}
 		} finally {
@@ -180,7 +204,7 @@ public class SIDScorePlayerServerExportTest {
 				assertExport(server, sourcePath, sourcePath.toUri().toString(), asmPath, 1,
 						SOURCE_WITH_VIBRATO_RISE);
 				String asm = Files.readString(asmPath);
-				assertTrue(asm.contains("// vib_table_0: ref MIDI 60 delay 0 rate 24 amp 64 inc 16"));
+				assertTrue(asm.contains("// vib_table_0: relative rate 24 amp 64 inc 16"));
 				assertVibseqHasRampPrefix(asm, "vib_table_0");
 			}
 		} finally {
@@ -202,11 +226,11 @@ public class SIDScorePlayerServerExportTest {
 					""";
 			Path asm = workDir.resolve("switch.asm");
 			assertExport(server, source, source.toUri().toString(), asm, 1, score);
-			assertTrue(Files.readString(asm).contains("v1_instrument_1.init"));
+			assertTrue(Files.readString(asm).contains("jsr v1_init_instrument"));
 			server.send(SrapProtocol.SET_INSTRUMENT, setInstrumentPayload(312, 1, true));
 			InstrumentState.read(server.readFrame(SrapProtocol.INSTRUMENT_STATE, 312));
 			assertExport(server, source, source.toUri().toString(), asm, 1, score);
-			assertTrue(!Files.readString(asm).contains("v1_instrument_1.init"));
+			assertTrue(!Files.readString(asm).contains("jsr v1_init_instrument"));
 			assertTrue(Files.readString(asm).contains("vib_table_0_loop:"));
 		} finally {
 			deleteRecursively(workDir);
@@ -220,6 +244,11 @@ public class SIDScorePlayerServerExportTest {
 
 	private static void assertExport(ServerHarness server, Path sourcePath, String sourceUri, Path outputPath,
 			int format, String sourceText) throws Exception {
+		assertExport(server, sourcePath, sourceUri, outputPath, format, sourceText, 1);
+	}
+
+	private static void assertExport(ServerHarness server, Path sourcePath, String sourceUri, Path outputPath,
+			int format, String sourceText, int tune) throws Exception {
 		long requestId = 300 + format;
 		byte[] sourceBytes = sourceText.getBytes(StandardCharsets.UTF_8);
 		server.send(SrapProtocol.EXPORT_SOURCE, SrapProtocol.payload()
@@ -233,7 +262,7 @@ public class SIDScorePlayerServerExportTest {
 				.str(outputPath.toString())
 				.u32(sourceBytes.length)
 				.bytes(sourceBytes)
-				.u16(1)
+				.u16(tune)
 				.toByteArray());
 
 		SrapProtocol.PayloadReader result = SrapProtocol.reader(

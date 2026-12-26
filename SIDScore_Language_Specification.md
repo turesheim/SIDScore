@@ -310,7 +310,7 @@ Rules:
 - While a table is active, it drives the corresponding SID parameter
 - Base `WAVE`/`PW` values act as defaults when no table is attached
 - `PITCHSEQ` offsets the event's pitch; `0` means no change
-- `VIBRATO` applies generated fine SID frequency deltas and can run alongside `PITCHSEQ`
+- `VIBRATO` applies pitch-relative fine modulation and can run alongside `PITCHSEQ`
 - A note end always forces gate OFF (tables do not extend note length)
 
 Example:
@@ -751,9 +751,10 @@ This will cycle the pulse width through those values for as long as the note sus
 - `amp`: depth, scaled by the runtime to a maximum of roughly two semitones.
 - `inc`: depth ramp-in per player frame after the delay; `0` starts at full depth.
 
-During assembly/PRG/SID export, SIDScore generates a compact `VIBSEQ`-style table of signed SID frequency
-deltas for the instrument. This keeps playback cheap while preserving finer pitch movement than `PITCHSEQ`,
-which remains a semitone-offset table.
+During assembly/PRG/SID export, SIDScore generates signed fractional frequency changes.
+The player scales them to the current note after applying `PITCHSEQ`, keeping the vibrato
+depth consistent across octaves within SID frequency limits. Instruments with the same
+rate, amplitude and increment share a table even when their delays differ.
 
 #### SYNC
 

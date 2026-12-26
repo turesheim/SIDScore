@@ -14,7 +14,7 @@ EFFECT NoiseZap {
   GATE=ON
   FREQ=$4000
 
-  FRAME 1 {
+  AT 1 {
     FREQ=$3000
     FILTER=LP+BP
     CUTOFF=$0200

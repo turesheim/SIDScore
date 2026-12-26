@@ -1,4 +1,4 @@
-; demo_pwm.sidscore
+; pwseq.sidscore
 ; Demonstrates PWM sweep vs PW table modulation
 
 TEMPO 120
@@ -20,7 +20,7 @@ VOICE 1 sweepPad:
   O3 L4
   C D E F G A B >C
 
-;VOICE 2 tablePad:
-;  O4 L4
-;  R R R R
-;  C C C C
+VOICE 2 tablePad:
+  O4 L4
+  R R R R
+  C C C C

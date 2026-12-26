@@ -510,9 +510,9 @@ public final class SIDScorePlayerServer {
 		case 2 -> SidModel.MOS8580;
 		default -> SidModel.MOS6581;
 		};
-		if ((format == ExportFormat.ASM || format == ExportFormat.PRG) && hasDeclaredSubtunes(parsed.scoreIR())) {
+		if (format == ExportFormat.MODULE || (format != ExportFormat.WAV && hasDeclaredSubtunes(parsed.scoreIR()))) {
 			try {
-				writeWholeScoreProgramExport(parsed, format, outputPath);
+				writeWholeScoreProgramExport(parsed, format, outputPath, sidModel, tuneNumber);
 				enqueue(SrapProtocol.EXPORT_RESULT, encodeExportResult(requestId, format, outputPath), true);
 			} catch (Exception e) {
 				enqueueError(requestId, SrapProtocol.ERR_EXPORT_ERROR, e.getMessage(), true);
@@ -550,7 +550,7 @@ public final class SIDScorePlayerServer {
 		deleteIfExists(outputPath);
 
 		switch (format) {
-		case ASM -> defaultDriver().writeAsm(timed, outputPath, true);
+		case ASM -> defaultDriver().writeStandaloneAsm(timed, outputPath);
 		case PRG -> writePrgExport(timed, outputPath);
 		case SID -> writeSidExport(timed, sidModel, outputPath);
 		case WAV -> new RealtimeAudioPlayer(sidModel).renderToWav(timed, outputPath);
@@ -561,7 +561,7 @@ public final class SIDScorePlayerServer {
 		Path workDir = Files.createTempDirectory("sidscore-srap-export-");
 		try {
 			Path asmPath = workDir.resolve("export.asm");
-			defaultDriver().writeAsm(timed, asmPath, true);
+			defaultDriver().writeStandaloneAsm(timed, asmPath);
 			new SIDScoreExporter().assemble(asmPath, outputPath);
 		} finally {
 			deleteRecursively(workDir);
@@ -587,7 +587,8 @@ public final class SIDScorePlayerServer {
 		}
 	}
 
-	private void writeWholeScoreProgramExport(ParsedScore parsed, ExportFormat format, Path outputPath)
+	private void writeWholeScoreProgramExport(ParsedScore parsed, ExportFormat format, Path outputPath,
+			SidModel model, int tuneNumber)
 			throws Exception {
 		Path parent = outputPath.getParent();
 		if (parent != null) {
@@ -597,17 +598,38 @@ public final class SIDScorePlayerServer {
 		ProgramExportBundle bundle = buildProgramExportBundle(parsed);
 		SidDriverBackend driver = defaultDriver();
 		SIDScoreExporter exporter = new SIDScoreExporter();
+		if (format == ExportFormat.MODULE) {
+			Files.writeString(outputPath, exporter.toModuleAsm(bundle.tunes(), "Score"));
+			return;
+		}
+		boolean sid = format == ExportFormat.SID;
+		if (sid) {
+			if (tuneNumber < 1 || tuneNumber > bundle.tunes().size())
+				throw new IllegalArgumentException("TUNE " + tuneNumber + " is not defined");
+			// Preserve live overrides on the selected SID tune only.
+			var tunes = new ArrayList<>(bundle.tunes());
+			tunes.set(tuneNumber - 1, applyInstrumentOverrides(tunes.get(tuneNumber - 1)));
+			bundle = new ProgramExportBundle(tunes);
+		}
+		if (exporter.supportsResidentBundle(bundle.tunes())) {
+			if (sid) exporter.writeResidentSid(bundle.tunes(), outputPath, model, tuneNumber);
+			else exporter.writeResidentPrg(bundle.tunes(), format == ExportFormat.ASM ? outputPath : null,
+					format == ExportFormat.PRG ? outputPath : null);
+			return;
+		}
 		Path workDir = Files.createTempDirectory("sidscore-srap-prg-selector-");
 		try {
 			List<Path> tunePrgs = new ArrayList<>();
 			for (int i = 0; i < bundle.tunes().size(); i++) {
 				Path asmPath = workDir.resolve("tune-" + (i + 1) + ".asm");
 				Path prgPath = workDir.resolve("tune-" + (i + 1) + ".prg");
-				driver.writeAsm(bundle.tunes().get(i), asmPath, true);
+				driver.writeAsm(bundle.tunes().get(i), asmPath, !sid);
 				exporter.assemble(asmPath, prgPath);
 				tunePrgs.add(prgPath);
 			}
-			if (format == ExportFormat.ASM) {
+			if (sid) {
+				exporter.writeSidBundle(tunePrgs, bundle.tunes(), outputPath, model, driver.psidAddresses(), tuneNumber);
+			} else if (format == ExportFormat.ASM) {
 				exporter.writePrgBundleAsm(tunePrgs, bundle.tunes(), outputPath, driver.psidAddresses());
 			} else {
 				exporter.writePrgBundle(tunePrgs, bundle.tunes(), outputPath, driver.psidAddresses());
@@ -2443,7 +2465,8 @@ public final class SIDScorePlayerServer {
 		ASM(1),
 		PRG(2),
 		WAV(3),
-		SID(4);
+		SID(4),
+		MODULE(5);
 
 		private final int protocolId;
 

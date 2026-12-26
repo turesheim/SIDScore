@@ -1,4 +1,4 @@
-; demo_sync_ring.sidscore
+; sync_ring.sidscore
 ; Demonstrates SYNC, RING, and combined waveforms
 
 TITLE "SID Sync/Ring Demo"

@@ -1376,7 +1376,10 @@ public final class RealtimeAudioPlayer {
 		private int loopEnd = -1;
 		private int passesLeft;
 
-		private void setLoop(SIDScoreIR.FrameLoop loop) {
+		boolean activeEvent() { return active; }
+		SIDScoreIR.AdsrIR adsr() { return instr.adsr(); }
+
+		void setLoop(SIDScoreIR.FrameLoop loop) {
 			loopStart = FrameEventCompiler.eventIndex(events, loop.start());
 			loopEnd = FrameEventCompiler.eventIndex(events, loop.end());
 			passesLeft = loop.passes();
@@ -2149,7 +2152,7 @@ public final class RealtimeAudioPlayer {
 			this.rate = rate;
 			this.filter = filter;
 			for (var effect : session.catalog.values()) {
-				frames.put(effect.name(), EffectRuntime.compileFrames(List.of(new ScheduledEffect(0, effect)), clock));
+				frames.put(effect.name(), EffectRuntime.compileLiveEffect(effect, clock));
 			}
 		}
 
@@ -2408,6 +2411,10 @@ public final class RealtimeAudioPlayer {
 			sampleRemainder = samplesExact - samplesLeft;
 		}
 
+		static List<EffectFrameState> compileLiveEffect(SIDScoreIR.EffectIR effect, double clock) {
+			return compileFrames(List.of(new ScheduledEffect(0, effect)), clock);
+		}
+
 		private static List<EffectFrameState> compileFrames(List<ScheduledEffect> scheduled, double sidClockHz) {
 			int totalFrames = 0;
 			for (ScheduledEffect item : scheduled) {
@@ -2619,7 +2626,7 @@ public final class RealtimeAudioPlayer {
 			};
 		}
 
-		private static final class EffectFrameState {
+		static final class EffectFrameState {
 			int waveMask = 0;
 			boolean gate = false;
 			boolean sync = false;
@@ -2678,6 +2685,10 @@ public final class RealtimeAudioPlayer {
 		private double band = 0.0;
 		private double f = 0.0;
 		private double q = 1.0;
+
+		int cutoff() { return cutoff; }
+		int resonance() { return resonance; }
+		int modeMask() { return modeMask; }
 
 		FilterRuntime(double frameRate) {
 			this.frameRate = frameRate;

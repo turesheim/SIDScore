@@ -299,7 +299,7 @@ public class SIDScoreModuleExporterTest {
 				}
 				""");
 		String module = new SIDScoreModuleExporter().generate(source, "Score");
-		assertTrue(module.contains("compact semantic stream"));
+		assertTrue(module.contains("pattern_load:"));
 		Files.writeString(directory.resolve("score.asm"), module);
 		assembleHost(directory, root.resolve("net.resheim.sidscore/lib/KickAss.jar"), "loops", """
 				*=$3000 "API"
