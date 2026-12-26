@@ -152,8 +152,7 @@ return to its opening after the flute passage, render two passes.
 ```
 
 Use `--single-tune` with ASM, PRG or SID export to build just the selected music
-cue. This lets the Ricochet theme fit in a standalone SID even though bundling
-all nine tunes exceeds the player's memory budget.
+cue. Omit it to keep all ten Ricochet selections, including the effects.
 
 ```sh
 ./play examples/games/Ricochet.sidscore --tune 1 --single-tune --no-play --sid /tmp/Ricochet.sid
@@ -201,36 +200,105 @@ include a tune selector for multi-tune scores. Add `--single-tune` to export
 only tune `N` in any of these three formats. The default is tune 1.
 `--single-tune` and `--stitch` are mutually exclusive.
 
+For game integration, see the [frame budget](#the-20-pal-frame-budget),
+[compression formats](#c64-memory-and-pattern-compression) and
+[KickAssembler include](#embed-music-and-sound-effects-in-a-c64-program).
+
+### The 20% PAL frame budget
+
+The [playback workflow](.github/workflows/playback.yml) checks that each
+Ricochet PSID `play` call fits within **20% of one nominal PAL frame**.
+It runs 1,620 frames for each of the ten selections. The highest cost of
+any single call determines whether the check passes.
+
+A PAL frame has 312 raster lines × 63 CPU cycles = **19,656 cycles**.
+At 20%, a call may take at most **3,931 whole cycles** (about 62.4 lines).
+The profiler uses the clock flag in the PSID header. Its NTSC model uses
+263 × 65 = 17,095 cycles, so the same percentage allows 3,419 cycles.
+
+| Ricochet selection | Median cycles | Peak cycles | Peak frame share | First peak at frame |
+| --- | ---: | ---: | ---: | ---: |
+| 1 · Title | 914 | 3,908 | 19.88% | 1,605 |
+| 4 · High score | 876 | 3,362 | 17.10% | 771 |
+| 10 · In-game music | 808 | 2,155 | 10.96% | 1,541 |
+
+The title theme peaks as it loops, just 23 cycles under the limit.
+A test of the first 1,600 frames would miss that peak. When profiling
+your own score, include loop restarts, simultaneous note attacks and
+instrument changes. Short cues keep receiving calls after they finish,
+so idle frames can lower the median.
+
+#### Profile your score
+
+After [building SIDScore](#quick-start), run these commands from the
+repository root. The second command exits with a failure if any sampled
+call exceeds the specified percentage.
+
+```sh
+./play examples/games/Ricochet.sidscore --no-play --sid /tmp/Ricochet.sid
+python3 tools/player_profile.py /tmp/Ricochet.sid --frames 1620 --max-peak-percent 20
+```
+
+Use `--tune 10` on the **profiler** to measure only the in-game music.
+On the **exporter**, `--tune 10` sets the starting tune and keeps the other
+selections unless you also pass `--single-tune`.
+
+**Budget for your IRQ separately.** The profiler counts emulated CPU cycles
+from the PSID play entry through `RTS`. It excludes initialization, the
+caller's `JSR`, IRQ handling and VIC-II bus stalls. The raster-line figure
+is a cycle equivalent. Badlines and sprite DMA can stretch elapsed time.
+If your IRQ has only 40 PAL lines before a display change, its nominal
+window is 2,520 cycles. Tune 10's observed peak leaves just 365 cycles
+for everything else in that window, before stalls.
+
+The profiler plays each selection as exported. It does not inject live
+effects over tune 10. To check a game's actual deadline, measure the whole
+IRQ with the display and sprites enabled, including calls to trigger effects
+and the frames when music regains a voice. Set the profiler threshold to
+suit that deadline. The 20% target applies to the Ricochet regression test.
+
 ### C64 memory and pattern compression
 
-ASM, PRG, PSID and callable modules share repeated runs of resolved voice
-events automatically. No source or protocol version change is needed. Nested
-patterns, repeats, timing and instrument choices resolve before matching.
-Calls cannot span a loop boundary, an instrument command or another call.
-The exporter compares raw and compact streams and budgets 90 bytes per tune
-for the shared decoder, including its state and the replaced player code.
-It keeps the inline player when sharing would not cover that cost.
+#### Repeated events within a voice
+
+The exporter expands source patterns and repeats, resolves timing and
+instrument choices, then looks for identical runs of events in each voice.
+Writing a named pattern improves readability even when its uses produce
+different bytes. For example, transposing a phrase changes its pitches,
+so the two versions may need separate storage.
+
+In the raw format, four six-byte events occupy 24 bytes. A later identical
+run can point back to the first copy with a five-byte call, saving 19 bytes.
+Five such replacements save 95 bytes. The exporter enables this decoder
+only when savings across the tune exceed its 90-byte allowance for code
+and state. It also compares the cost of raw and compact encodings.
 
 The generated player and its private data must stay together. A raw call
 uses zero duration, a target word and an event count (5 bytes). A compact
 call uses the otherwise invalid zero-length note opcode `$40`, a count and
 a target word (4 bytes). Each call plays 2–255 literal events. Three return
 words and three counters occupy 11 bytes including two padding bytes.
-Depth is one per voice, with no return address left on the CPU stack between
-frames. A decoder JSR temporarily uses two stack bytes. Zero-page use and
-the host init/play/effect API are unchanged.
+A call can reference only literal events. It cannot cross a loop boundary
+or instrument command, or invoke another call. The player reads events
+in place and resumes after the call. It needs no buffer for an expanded
+phrase. A decoder `JSR` temporarily uses two stack bytes.
 
-Multi-tune PRGs load at `$0801`. The selector starts at `$0810` and
-accepts 1–9 and A–Z. The resident player switches tunes without copying
-or unpacking code. PSID loads the module with a nine-byte adapter at
-`$1000` that converts the zero-based init index to a one-based selection.
-PSID hosts call play at `$1006`. Both wrappers must fit below `$A000`.
+#### Shared players and event dictionaries
 
-The built-in driver uses a resident module for compatible music banks
-and for multi-tune scores with effects within the module limits below.
-Music-only scores that cannot share a bank and external drivers retain
-the separate-image path. Its PRG selector relocates packed data above
-the largest unpacked player. Use `--single-tune` to export one music part.
+A compatible multi-tune module uses one player for all tunes. Each
+physical voice has its own dictionary shared across tunes. Each tune
+selects a stream of one-byte event indices for each voice. A dictionary row stores duration, frequency,
+control and base note once. Rows take five bytes if every duration in
+that dictionary fits in one byte, otherwise six. The end marker and
+instrument switches also need indices, so the number of available rows
+depends on the instruments used.
+
+Sharing requires matching video systems and tables, enough free indices,
+and either no loop or an infinite loop from the start. Incompatible tunes
+in a callable module use separate music engines. The host still uses
+the same `init`, `play` and effect entry points.
+
+#### Instrument and effect data
 
 Each voice includes only the modulation routines and state needed by its
 instruments, including those selected later in the tune. A pulse-width
@@ -241,8 +309,9 @@ using a RAM copy of the write-only SID filter register.
 Instrument changes share identical update and reset routines on the same
 voice. Routines common to every instrument on a voice use direct calls.
 For voices with instrument changes, the exporter can share initialization
-code and look up instrument settings by index. When smaller than the
-pattern stream, a dictionary shared across voices encodes each distinct
+code and look up instrument settings by index. A single tune with instrument
+changes can use a different dictionary shared across voices when it is
+smaller than the raw pattern stream. It encodes each distinct
 event with a one-byte index. End and instrument commands have reserved
 indices. If the events would overlap those indices, the exporter keeps
 the pattern stream. Voices with matching vibrato rate, depth and ramp
@@ -256,11 +325,39 @@ A table duration includes the frame that loads the step. For example,
 `@1` advances on the next video frame. Gate and pitch entries use four
 bytes each (duration word, value byte and padding byte).
 
-The built-in CLI and SRAP standalone ASM/PRG exports use `SYS 2064`
+Music-only modules omit the voice allocator and write directly to the SID.
+For modules with effects, the exporter chooses one frame format for the
+whole set so the player can advance each effect by a fixed number of bytes.
+
+| Bytes per effect frame | When used | Stored data |
+| ---: | --- | --- |
+| 14 | Any frame needs global registers or delays its first voice write | Voice registers, filter and volume data, masks and flags |
+| 7 | Every frame writes a voice and leaves global registers alone | Frequency, pulse width, control and both ADSR bytes |
+| 5 | Same as above, with a constant envelope per effect and enough frames to save space | Frequency, pulse width and control, with ADSR in two indexed tables |
+
+Ricochet's nine effects span 140 frames. The full format used 140 × 14 =
+1,960 bytes. The five-byte format uses 700 bytes plus two ten-byte tables
+(including index zero), or **720 bytes**. One playback loop processes
+active effects in declaration order.
+
+#### Player placement
+
+Multi-tune PRGs load at `$0801`. The selector starts at `$0810` and
+accepts 1–9 and A–Z. The resident player switches tunes without copying
+or unpacking code. PSID loads the module with a nine-byte adapter at
+`$1000` that converts the zero-based init index to a one-based selection.
+PSID hosts call play at `$1006`. Both wrappers must fit below `$A000`.
+
+The built-in driver uses a resident module for compatible music banks
+and for multi-tune scores with effects within the module limits below.
+Music-only scores that cannot share a bank and external drivers retain
+the separate-image path. Its PRG selector relocates packed data above
+the largest unpacked player. Use `--single-tune` to export one music part.
+
+The built-in CLI and SRAP single-tune standalone ASM/PRG exports use `SYS 2064`
 (start `$0810`, play `$081A`, init `$081D`) so that the player follows
-the BASIC stub without large gaps. The fixed-address image API for tune
-selectors and PSID keeps its existing start and play addresses. Host
-modules remain relocatable.
+the BASIC stub without large gaps. For a host program, use the relocatable
+ASM include and choose its location in your own memory map.
 
 #### Measured playback cost
 
@@ -288,22 +385,14 @@ The PSID file occupies 10,117 bytes and loads 9,991 bytes at
 `$1000–$3706`. Alignment of indirect jump vectors can change the module
 size by one byte depending on placement.
 
-For games, the callable Ricochet module uses 9,981 bytes for all ten
-selections, including effects and player state. The previous shared module
-used 11,883 bytes. The shared engine indexes each
-voice's event streams by tune. Sharing requires matching video systems
-and tables, one-byte event indices, and either no loop or an infinite
-loop from the start. Other modules retain separate engines. The game
-owns the IRQ and calls play once per frame.
+The callable Ricochet module at the PRG's placement uses **9,981 bytes**.
+The [CLI size report](#reading-cli-size-reports) breaks that down into
+4,906 bytes of player code and state, 4,355 bytes of music data and
+720 bytes of effects. The PRG adds 779 bytes for the launcher, selector
+and IRQ. A game importing the module supplies its own IRQ and calls
+`Score.play` once per frame.
 
-Music-only modules write directly to the SID and omit the effect allocator.
-If every effect frame writes a voice and leaves the globals alone, frames
-use seven bytes. Constant per-effect envelopes can use two shared tables
-and five bytes per frame. Ricochet needs 700 bytes for 140 frames and
-20 bytes for those tables. Delayed starts and global changes retain the
-14-byte format. One loop processes active effects in declaration order.
-
-#### Playback fidelity and cycle budgets
+#### Automatic playback fidelity tests
 
 The player prepares pitch, pulse width and waveform before opening the
 gate. On instrument changes it closes the previous gate before writing
@@ -323,24 +412,13 @@ compares all nine effect timelines with SRAP while tune 10 plays. It checks
 the two music voices, the gate and envelope on the free voice, and the
 restoration of music state when each effect ends.
 
-Profile a SIDScore PSID export with Python 3 from the repository root:
-
-```sh
-python3 tools/player_profile.py Ricochet.sid --frames 1620 --max-peak-percent 20
-```
-
-Use `--tune 10` for one selection. Add `--reference previous.sid` to compare
-ordered SID writes during init and each play call. This strict check reports
-the first differing write, including intermediate writes. It does not
-compare audio or exact cycle positions. The separate standalone regression
-checks that the three final control writes remain eight CPU cycles apart.
-
-The report counts cycles through RTS, excluding the caller, IRQ, VIC-II bus
-stalls and init. Raster lines are nominal equivalents. Medians include idle
-frames after short tunes end. Over 1,620 calls per selection, the PAL intro
-measured 914 cycles median and 3,908 peak (19.88% of a frame). Tune 10
-without extra triggers measured 808 median and 2,155 peak. These samples
-cannot bound arbitrary live effects or other scores.
+To check a new export against a known-good SIDScore PSID, add
+`--reference previous.sid` to the [profiler command](#profile-your-score).
+Both files must have the same clock and tune count. The first difference
+reports the tune, frame, write index and expected and actual SID writes.
+This catches brief gate changes even when the final register values agree.
+The comparison checks write order and values. Exact cycle positions and
+audible differences on a real SID require separate checks.
 
 ## Embed music and sound effects in a C64 program
 
@@ -477,25 +555,6 @@ readers. Pattern expansion does not compress the C64 runtime data.
 When a melodic trace contains stable fine pitch oscillation around a note, the converter may emit
 `VIBRATO=delay,rate,amp,inc` on the generated `INSTR`. Less regular pitch movement stays in notation or
 `EFFECT` form to avoid misclassifying slides and arpeggios as vibrato.
-
-## Eclipse Generic Editor
-
-SIDScore includes a TextMate grammar at `syntaxes/sidscore.tmLanguage.json` for Eclipse TM4E / Generic Editor use.
-The grammar file by itself is not enough: Eclipse must also be told to open `.sidscore` files with the Generic Editor and to use that grammar for the file association or content type your installation uses.
-
-Typical setup procedure:
-
-1. Install TM4E support in Eclipse if it is not already present.
-2. In Eclipse, associate `*.sidscore` with the `Generic Editor` via `Open With` or the file-association preferences.
-3. In the TM4E/TextMate preferences, register `syntaxes/sidscore.tmLanguage.json` as a grammar with scope name `source.sidscore`.
-4. Bind that grammar to the file association or content type used for `.sidscore` files in your Eclipse/TM4E installation.
-5. Reopen the file in the `Generic Editor`.
-
-The exact preference page names vary between Eclipse/TM4E versions, but if highlighting does not appear, the problem is usually one of these:
-
-- `.sidscore` is opening in a different editor.
-- The grammar was added, but not bound to the file association or content type Eclipse is using.
-- The file needs to be reopened after the grammar registration changes.
 
 ## Technical Details
 
