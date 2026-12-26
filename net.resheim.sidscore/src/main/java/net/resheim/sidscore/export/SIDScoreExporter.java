@@ -309,7 +309,8 @@ public final class SIDScoreExporter {
 		// Finish every voice before opening gates so simultaneous attacks
 		// are separated only by the control register loads and stores.
 		for (int v = 1; v <= 3; v++) {
-			sb.append("  lda v" + v + "_ctrl\n  sta $" + hex4(sidVoiceBase(v) + 4) + "\n");
+			String target = layout == Layout.MODULE ? "V" + v + "_CTRL" : "$" + hex4(sidVoiceBase(v) + 4);
+			sb.append("  lda v" + v + "_ctrl\n  sta " + target + "\n");
 		}
 		sb.append("  lda tmp_ptr_save\n");
 		sb.append("  sta TMP_PTR\n");

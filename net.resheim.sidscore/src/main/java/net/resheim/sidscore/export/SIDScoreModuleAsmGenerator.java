@@ -24,6 +24,10 @@ final class SIDScoreModuleAsmGenerator {
 		if (tunes.stream().allMatch(tune -> tune.effects().isEmpty())) {
 			return musicOnly(tunes, namespace, musicGenerator, shared);
 		}
+		// A waveform RESET pulses TEST during decoding. Keep those modules
+		// synchronous so the pulse never runs one frame early.
+		boolean prepareAhead = tunes.stream().flatMap(t -> t.tables().values().stream())
+				.flatMap(table -> table.steps().stream()).noneMatch(step -> step.reset());
 		List<SIDScoreIR.EffectIR> effects = new ArrayList<>();
 		List<SIDScoreIR.VideoSystem> systems = new ArrayList<>();
 		StringBuilder out = new StringBuilder(".namespace ").append(namespace).append(" {\n");
@@ -41,11 +45,19 @@ final class SIDScoreModuleAsmGenerator {
 					.append("  jsr tune").append(i).append(".init\n")
 					.append("  jsr sidscore_restore_globals\n  jsr sidscore_publish_globals\n")
 					.append("  jsr sidscore_start_").append(i).append("\n")
-					.append("  rts\nsidscore_init_next_").append(i).append(":\n");
+					.append(prepareAhead ? "  jmp sidscore_prepare\n" : "  rts\n")
+					.append("sidscore_init_next_").append(i).append(":\n");
 		}
 		out.append("  rts\n\nplay:\n");
+		// Prime frame zero in init. Publish before doing the variable-cost
+		// work for the next frame. Live requests still apply on this call.
+		String publish = "  jsr sidscore_publish_music\n  jsr sidscore_restore_globals\n  jsr effects_play\n";
+		if (prepareAhead) {
+			out.append(publish).append("  jsr sidscore_publish_globals\nsidscore_prepare:\n")
+					.append("  lda #1\n  sta sidscore_keep_gate\n  sta sidscore_keep_gate+1\n  sta sidscore_keep_gate+2\n");
+		}
 		if (shared) {
-			out.append("  jsr tune1.play\n");
+			out.append(prepareAhead ? "  jmp tune1.play\n" : "  jsr tune1.play\n");
 		} else {
 			for (int i = 1; i <= tunes.size(); i++) {
 				out.append("  lda sidscore_selected_tune\n  cmp #").append(i)
@@ -54,7 +66,8 @@ final class SIDScoreModuleAsmGenerator {
 						.append("sidscore_play_next_").append(i).append(":\n");
 			}
 		}
-		out.append("  jsr sidscore_restore_globals\n  jsr effects_play\n  jmp sidscore_publish_globals\n\n");
+		if (!prepareAhead) out.append(publish).append("  jmp sidscore_publish_globals\n\n");
+		else if (!shared) out.append("  rts\n");
 		for (int i = 1; i <= tunes.size(); i++) {
 			out.append("sidscore_start_").append(i).append(":\n");
 			for (SIDScoreIR.EffectIR effect : tunes.get(i - 1).effects().values()) {
@@ -71,7 +84,7 @@ final class SIDScoreModuleAsmGenerator {
 			out.append(",").append(mask);
 		}
 		out.append("\n");
-		appendMusicWriters(out);
+		appendMusicWriters(out, prepareAhead);
 
 		for (SIDScoreIR.EffectIR effect : tunes.get(0).effects().values()) {
 			out.append("effect_").append(effect.name()).append(":\n  jmp tune1.effect_")
@@ -83,8 +96,14 @@ final class SIDScoreModuleAsmGenerator {
 			// Each intercepted STA remains three bytes, preserving existing branch distances.
 			String music = shared && i > 1 ? "init:\n  jmp tune1.init\nplay:\n  jmp tune1.play\n" : musicGenerator.apply(score);
 			for (int register = 0; register < 21; register++) {
-				music = music.replace("  sta $" + String.format("%04X", 0xd400 + register) + "\n",
-						"  jsr sidscore_write_" + register + "\n");
+				String write = "  sta sidscore_music_sid+" + register;
+				if (register % 7 == 4) {
+					// Final controls already use Vn_CTRL. Without TEST pulses
+					// the only remaining control writes are instrument gate-offs.
+					write = prepareAhead ? "  sta sidscore_keep_gate+" + (register / 7)
+							: "  jsr sidscore_control_" + register;
+				}
+				music = music.replace("  sta $" + String.format("%04X", 0xd400 + register) + "\n", write + "\n");
 			}
 			out.append(music);
 			for (SIDScoreIR.EffectIR effect : score.effects().values()) {
@@ -132,15 +151,48 @@ final class SIDScoreModuleAsmGenerator {
 		return out.append("}\n").toString();
 	}
 
-	private static void appendMusicWriters(StringBuilder out) {
-		for (int register = 0; register < 21; register++) {
-			out.append("sidscore_write_").append(register).append(":\n  sta sidscore_music_sid+")
-					.append(register).append("\n  php\n  pha\n  lda sfx_owner+").append(register / 7 + 1)
-					.append("\n  bne sidscore_write_owned_").append(register).append("\n")
-					.append("  pla\n  sta $").append(String.format("%04x", 0xd400 + register))
-					.append("\n  plp\n  rts\nsidscore_write_owned_").append(register)
-					.append(":\n  pla\n  plp\n  rts\n");
+	private static void appendMusicWriters(StringBuilder out, boolean prepareAhead) {
+		if (prepareAhead) out.append("sidscore_keep_gate: .fill 3,1\n");
+		for (int voice = 1; !prepareAhead && voice <= 3; voice++) {
+			int ctrl = (voice - 1) * 7 + 4;
+			out.append("sidscore_control_").append(ctrl).append(":\n  php\n  pha\n  lda sfx_owner+")
+					.append(voice).append("\n  bne !+\n  pla\n  sta $").append(String.format("%04x", 0xd400 + ctrl))
+					.append("\n  plp\n  rts\n!:\n  pla\n  plp\n  rts\n");
 		}
+		// Decode first so no intermediate pitch or pulse width is audible while
+		// another voice is unpacking a pattern. Release only unclaimed voices.
+		out.append("sidscore_publish_music:\n");
+		for (int voice = 1; voice <= 3; voice++) {
+			int base = (voice - 1) * 7;
+			out.append("  lda sfx_claim+").append(voice).append("\n  bne !skip+\n")
+					.append("  ldx sfx_owner+").append(voice).append("\n");
+			if (prepareAhead) {
+				out.append("  bne !close+\n  ldx sidscore_keep_gate+").append(voice - 1)
+						.append("\n  bne !ready+\n!close:\n");
+			} else {
+				out.append("  beq !ready+\n");
+			}
+			out.append("  sta sfx_owner+").append(voice).append("\n  sta $")
+					.append(String.format("%04x", 0xd404 + base)).append("\n!ready:\n!skip:\n");
+		}
+		// Finish all conditional gate-offs before starting the pitch burst.
+		for (int voice = 1; voice <= 3; voice++) {
+			int base = (voice - 1) * 7;
+			out.append("  lda sfx_claim+").append(voice).append("\n  bne !skip+\n");
+			for (int offset : new int[] { 0, 1, 2, 3, 5, 6 }) publish(out, base + offset);
+			out.append("!skip:\n");
+		}
+		for (int voice = 1; voice <= 3; voice++) {
+			out.append("  lda sfx_claim+").append(voice).append("\n  bne !+\n");
+			publish(out, (voice - 1) * 7 + 4);
+			out.append("!:\n");
+		}
+		out.append("  rts\n");
+	}
+
+	private static void publish(StringBuilder out, int register) {
+		out.append("  lda sidscore_music_sid+").append(register).append("\n  sta $")
+				.append(String.format("%04x", 0xd400 + register)).append("\n");
 	}
 
 	private static void appendRestore(StringBuilder out, boolean voicesOnly) {
@@ -157,15 +209,6 @@ final class SIDScoreModuleAsmGenerator {
 			out.append(voicesOnly ? "  lda sidscore_music_sid+" : "  lda sidscore_effect_globals+")
 					.append(voicesOnly ? register : register - 21).append("\n  sta $")
 					.append(String.format("%04x", 0xd400 + register)).append("\n");
-		}
-		out.append("  rts\n");
-		out.append("sidscore_restore_voice:\n  ldx sfx_work_voice\n")
-				.append("  lda sfx_sid_ctrl_offset,x\n  tax\n  lda #0\n  sta $d400,x\n")
-				.append("  ldx sfx_work_voice\n  lda sfx_sid_offset,x\n  tax\n");
-		// Restore envelope/frequency/pulse first, then re-enable the music gate.
-		for (int register : new int[] { 0, 1, 2, 3, 5, 6, 4 }) {
-			out.append("  lda sidscore_music_sid+").append(register).append(",x\n  sta $")
-					.append(String.format("%04x", 0xd400 + register)).append(",x\n");
 		}
 		out.append("  rts\n");
 	}

@@ -95,7 +95,7 @@ def live_effects(directory):
             pos += 7
             actual = mixed.mem[0xd40e:0xd415]
             assert expected == actual, (index, frame, expected.hex(), actual.hex())
-            assert [v for a, v in writes if a == 0xd412] == [expected[4]], (index, frame, 'gate')
+            assert [v for a, v in writes if a == 0xd412] == ([0] if frame == 0 else []) + [expected[4]], (index, frame, 'gate')
     assert pos == len(reference)
 
 

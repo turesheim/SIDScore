@@ -21,6 +21,7 @@ class Memory(TracedMemory):
         super().__init__()
         self.depth = 0
         self.zp = set()
+        self.last_write = {}
 
     def __setitem__(self, addr, value):
         if isinstance(addr, int):
@@ -28,6 +29,8 @@ class Memory(TracedMemory):
                 self.zp.add(addr)
             elif addr < 512:
                 self.depth = max(self.depth, 512 - addr)
+            elif 0xd400 <= addr <= 0xd414:
+                self.last_write[addr] = self.cpu.cpucycles
         super().__setitem__(addr, value)
 
 
@@ -37,6 +40,7 @@ def run_trace(host, path):
     baseline, mixed = machine(host), machine(host)
     memory = Memory()
     memory[:] = mixed.mem
+    memory.cpu = mixed
     mixed.mem = memory
     vectors = 2 + 0x1000 - word(host, 0)
     init, tick, play, owners = (word(host, vectors + i) for i in (0, 2, 4, 6))
@@ -45,11 +49,13 @@ def run_trace(host, path):
         call(cpu, init, tune)
     memory.depth = 0  # Exclude initialization from the stack measurement.
     costs = []
+    gate_times = []
     for frame, offset in enumerate(range(1, len(trace), 26)):
         mask = int.from_bytes(trace[offset:offset+2], 'big')
         call(baseline, play)
         mixed.init(tick, mask & 255, mask >> 8, 0)
         memory.writes.clear()
+        memory.last_write.clear()
         for _ in range(20000):
             if not mixed.step():
                 break
@@ -68,10 +74,29 @@ def run_trace(host, path):
             if key:
                 expected[voice*7:voice*7+7] = trace[pos+1:pos+8]
                 ctrl = 0xd404 + voice * 7
-                assert [v for a, v in memory.writes if a == ctrl] == [expected[ctrl-0xd400]], (where, 'gate')
+                start = mask & (1 << (key - 1))
+                writes = [(a - ctrl + 4, v) for a, v in memory.writes if ctrl-4 <= a <= ctrl+2]
+                assert [a for a, _ in writes] == ([4] if start else []) + [0, 1, 2, 3, 5, 6, 4], (where, key, writes)
+                assert [v for a, v in writes if a == 4] == ([0] if start else []) + [expected[ctrl-0xd400]], (where, 'gate')
+        if not any(memory[owners+1:owners+4]):
+            # With no effects, all music pitches and controls must land in a
+            # single three-line PAL window, even on a pattern or loop restart.
+            times = memory.last_write
+            gates = [times[a] for a in (0xd404, 0xd40b, 0xd412)]
+            if mask == 0 and path.stem in ('baseline', 'loop1', 'prepare1'):
+                gate_times.append(gates[0])
+            assert max(gates) - min(gates) <= 32, (where, gates)
+            for base in (0xd400, 0xd407, 0xd40e):
+                assert 0 < times[base+4] - times[base] <= 3 * 63, (where, times)
         actual = memory[0xd400:0xd419]
         assert actual == expected, (where, 'expected', expected.hex(), 'got', actual.hex())
     assert not any(memory[owners+1:owners+4]), (path.stem, 'effect did not release')
+    if gate_times:
+        # Same host dispatch, no active effects. Decoding a pattern or changing
+        # instruments must not postpone the attack by a raster line.
+        jitter = max(gate_times) - min(gate_times)
+        print(f'{path.stem} gate spread: {jitter} cycles')
+        assert jitter < 63, (path.stem, jitter)
     peak = max(costs)
     print(f'{path.stem:12} {len(costs):5} {min(costs):5} {median(costs):6g} {peak:5} '
           f'{peak/63:6.1f} {100*peak/19656:6.2f}% {costs.index(peak):5} {memory.depth:5}')

@@ -25,7 +25,10 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 21)
 export PATH="$JAVA_HOME/bin:$PATH"
 ```
 
-Build the module (including JUnit tests; the module runtime tests also require `python3`):
+Local builds run JUnit, including the [VICE timing test](tests/benchmark/README.md#local-vice-timing-regression).
+Install Python 3 and VICE with C64 ROMs. Put `x64sc` on your PATH or set
+`SIDSCORE_X64SC` to its executable path. To build without VICE, add
+`-DskipViceTiming=true` to skip just that test.
 
 ```sh
 mvn -f net.resheim.sidscore/pom.xml -q package
@@ -218,11 +221,11 @@ The profiler uses the clock flag in the PSID header. Its NTSC model uses
 
 | Ricochet selection | Median cycles | Peak cycles | Peak frame share | First peak at frame |
 | --- | ---: | ---: | ---: | ---: |
-| 1 · Title | 914 | 3,908 | 19.88% | 1,605 |
-| 4 · High score | 876 | 3,362 | 17.10% | 771 |
-| 10 · In-game music | 808 | 2,155 | 10.96% | 1,541 |
+| 1 · Title | 949 | 2,762 | 14.05% | 1,604 |
+| 4 · High score | 977 | 2,357 | 11.99% | 770 |
+| 10 · In-game music | 914 | 1,889 | 9.61% | 145 |
 
-The title theme peaks as it loops, just 23 cycles under the limit.
+The title theme peaks while preparing the loop restart, 1,169 cycles under the limit.
 A test of the first 1,600 frames would miss that peak. When profiling
 your own score, include loop restarts, simultaneous note attacks and
 instrument changes. Short cues keep receiving calls after they finish,
@@ -248,15 +251,16 @@ from the PSID play entry through `RTS`. It excludes initialization, the
 caller's `JSR`, IRQ handling and VIC-II bus stalls. The raster-line figure
 is a cycle equivalent. Badlines and sprite DMA can stretch elapsed time.
 If your IRQ has only 40 PAL lines before a display change, its nominal
-window is 2,520 cycles. Tune 10's observed peak leaves just 365 cycles
+window is 2,520 cycles. Tune 10's observed peak leaves 631 cycles
 for everything else in that window, before stalls.
 
 The profiler plays each selection as exported. It does not inject live
 effects over tune 10. Run `python3 tests/benchmark/run.py` for the
 [synthetic host benchmark](tests/benchmark/README.md), which includes
 trigger dispatch, voice contention and bursts at loop boundaries. The
-same burst measured 3,395 cycles at the in-game loop and 5,081 cycles
-at the title loop, exceeding 20% on the latter.
+same burst peaked at 2,735 cycles in-game and 3,865 cycles on the title
+when triggered one frame before the loop. The title case leaves only
+66 cycles under the 20% limit.
 
 To check a game's actual deadline, measure the whole
 IRQ with the display and sprites enabled, including calls to trigger effects
@@ -404,15 +408,15 @@ peaked at 3,495 cycles.
 The shared scaler temporarily uses three stack bytes for its call and
 saved sign. It reuses the player's existing zero-page scratch space.
 
-The **ten-selection Ricochet PRG** occupies 10,762 bytes on disk and
-10,760 bytes in RAM (`$0801–$3208`).
-The PSID file occupies 10,117 bytes and loads 9,991 bytes at
-`$1000–$3706`. Alignment of indirect jump vectors can change the module
+The **ten-selection Ricochet PRG** occupies 10,515 bytes on disk and
+10,513 bytes in RAM (`$0801–$3111`).
+The PSID file occupies 9,870 bytes and loads 9,744 bytes at
+`$1000–$360F`. Alignment of indirect jump vectors can change the module
 size by one byte depending on placement.
 
-The callable Ricochet module at the PRG's placement uses **9,981 bytes**.
+The callable Ricochet module at the PRG's placement uses **9,734 bytes**.
 The [CLI size report](#reading-cli-size-reports) breaks that down into
-4,906 bytes of player code and state, 4,355 bytes of music data and
+4,659 bytes of player code and state, 4,355 bytes of music data and
 720 bytes of effects. The PRG adds 779 bytes for the launcher, selector
 and IRQ. A game importing the module supplies its own IRQ and calls
 `Score.play` once per frame.
@@ -421,9 +425,32 @@ and IRQ. A game importing the module supplies its own IRQ and calls
 
 The player prepares pitch, pulse width and waveform before opening the
 gate. On instrument changes it closes the previous gate before writing
-ADSR. The standalone player writes the three final control registers
+ADSR. The single-tune music player writes the three final control registers
 eight CPU cycles apart, excluding bus stalls. Voices 1 and 2 wait for the
 third voice, so their position within the frame varies with decoding cost.
+
+Modules with effects, including the Ricochet PRG and PSID, normally
+prepare frame zero in `Score.init`. Each `Score.play` writes the prepared
+music and current effects to the SID before decoding the next frame into
+RAM. This keeps pattern decoding and loop restarts out of the timing of
+the current attack. Call effects before `Score.play` as usual. Instrument
+gate-offs occur just before the new settings reach the SID. Scores with
+waveform RESET steps still decode on the current frame to preserve the
+timing of the SID TEST pulse.
+
+On frames without effects the Ricochet
+benchmark checks that each voice goes from pitch to control within three
+PAL raster lines and all three final controls land within 32 CPU cycles.
+
+The [local VICE timing test](tests/benchmark/README.md#local-vice-timing-regression)
+checks 2,000 frames each of tunes 1 and 10. It allows at most 32 cycles of
+deviation from a PAL frame between consecutive voice 1 control writes.
+Local Maven builds run it automatically. GitHub Actions runs the CPU-only checks.
+
+A newly triggered effect closes the old gate before loading its envelope.
+When an effect ends, the next trigger can reuse its voice immediately.
+Only unclaimed voices return to the current music state.
+
 `PlaybackFidelityTest` compares SID settings against SRAP at frame
 midpoints and checks for intermediate gate-on writes. It does not model
 analog output or measure perceived loudness.
