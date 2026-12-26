@@ -561,12 +561,14 @@ java -cp net.resheim.sidscore/bin/classes:net.resheim.sidscore/lib/antlr-runtime
 
 ## SID model
 
-The CLI defaults to the 6581 model. Use `--sid-model 8580` for the 8580 renderer and PSID model metadata:
+The optional [audio comparison](tests/benchmark/README.md#local-srap-and-residfp-audio-comparison) checks both chip models against standalone reSIDfp. SRAP now uses the SID envelope counter directly for gain. Lower sustain values sound quieter than in earlier previews. Exported ADSR values stay as written.
+
+The CLI and SRAP default to the 8580 model for rendering and PSID metadata. To target a 6581, select it explicitly.
 
 ```sh
 java -cp net.resheim.sidscore/bin/classes:net.resheim.sidscore/lib/antlr-runtime-4.13.1.jar \
   net.resheim.sidscore.SIDScoreCLI examples/test.sidscore \
-  --sid-model 8580 --wav /tmp/sidscore-8580.wav --no-play
+  --sid-model 6581 --wav /tmp/sidscore-6581.wav --no-play
 ```
 
 SRAP uses an approximate SID synthesizer, so its sound is an audition of the score rather than a guarantee of identical output on physical hardware. `--sid-model` also sets the model metadata for SID files; ASM/PRG output runs on the machine's installed SID chip.

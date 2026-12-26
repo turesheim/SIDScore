@@ -49,6 +49,18 @@ public class SIDScoreCLIStatsTest {
 		return Integer.parseInt(match.group(1));
 	}
 
+	@Test public void bundledProgramDoesNotChangeSelectedWavTune() throws Exception {
+		Path root = folder.getRoot().toPath();
+		export("--wav first.wav");
+		Path source = root.resolve("test.sidscore");
+		SIDScoreCLI.main(new String[] { source.toString(), "--no-play", "--tune", "2",
+				"--wav", root.resolve("second.wav").toString() });
+		SIDScoreCLI.main(new String[] { source.toString(), "--no-play", "--tune", "2",
+				"--wav", root.resolve("combined.wav").toString(), "--prg", root.resolve("both.prg").toString() });
+		assertTrue(Files.mismatch(root.resolve("first.wav"), root.resolve("second.wav")) >= 0);
+		assertEquals(-1, Files.mismatch(root.resolve("second.wav"), root.resolve("combined.wav")));
+	}
+
 	@Test public void standaloneAccountsForPlayerScoreAndWrapper() throws Exception {
 		String log = export("--single-tune --prg intro.prg");
 		long loaded = Files.size(folder.getRoot().toPath().resolve("intro.prg")) - 2;

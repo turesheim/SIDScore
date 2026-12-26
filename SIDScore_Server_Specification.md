@@ -183,7 +183,7 @@ connection.
 u32 requestId
 str sourceUri
 str sourcePath
-u8  sidModel          0=default, 1=6581, 2=8580
+u8  sidModel          0=default (8580), 1=6581, 2=8580
 u8  effectMode        0=normal, 1=live effects, 2=effects only
 u8  reserved[2]
 u16 tuneNumber        optional, defaults to 1 when omitted
@@ -212,7 +212,7 @@ If `tuneNumber` is outside `1..255`, the server responds with `ERROR` `invalid_f
 u32 requestId
 str sourceUri
 str sourcePath
-u8  sidModel          0=default, 1=6581, 2=8580
+u8  sidModel          0=default (8580), 1=6581, 2=8580
 u8  effectMode        0=normal, 1=live effects, 2=effects only
 u8  reserved[2]
 u32 sourceByteLength
@@ -320,7 +320,7 @@ After `STOP`, the server emits:
 u32 requestId
 str sourceUri
 str sourcePath
-u8  sidModel          0=default, 1=6581, 2=8580
+u8  sidModel          0=default (8580), 1=6581, 2=8580
 u8  exportFormat      1=ASM, 2=PRG, 3=WAV, 4=SID, 5=ASM include
 u8  reserved[2]
 str outputPath

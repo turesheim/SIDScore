@@ -95,7 +95,7 @@ import java.util.stream.Collectors;
     Path prgOut = null;
     Path sidOut = null;
     Path sidWaveforms = null;
-    SidModel sidModel = SidModel.MOS6581;
+    SidModel sidModel = SidModel.DEFAULT;
     String driverId = DEFAULT_DRIVER;
     int selectedTune = 1;
     boolean singleTune = false;
@@ -279,7 +279,9 @@ import java.util.stream.Collectors;
         && (prgOut != null || asmOut != null);
     boolean sidBundleOnlySelection = selectedTune > 1 && sidOut != null && bundle
         && !wholeScoreProgramExport && asmOut == null && wavOut == null && noPlay;
-    if (selectedTune > 1 && !sidBundleOnlySelection && !wholeScoreProgramExport) {
+    // A bundled program contains every tune, but its accompanying audio
+    // must use the selected tune for both loop validation and rendering.
+    if (selectedTune > 1 && !sidBundleOnlySelection && (!wholeScoreProgramExport || wavOut != null || !noPlay)) {
       try {
         timed = resolveSelectedTune(sourcePath, scoreIR, selectedTune);
       } catch (IllegalArgumentException | IllegalStateException e) {

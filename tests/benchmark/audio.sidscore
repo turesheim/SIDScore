@@ -1,0 +1,21 @@
+; PAL audio calibration. Each pitched segment uses the same A4.
+SYSTEM PAL
+TEMPO 120
+
+TABLE gate ReleaseTest {
+  ON @30
+  OFF HOLD
+}
+
+INSTR steady WAVE=SAW ADSR=0,0,15,0
+INSTR contour WAVE=SAW ADSR=8,6,8,6 GATESEQ=ReleaseTest
+INSTR narrow WAVE=PULSE ADSR=0,0,15,0 PW=$0400
+INSTR wide WAVE=PULSE ADSR=0,0,15,0 PW=$0800
+INSTR hiss WAVE=NOISE ADSR=0,0,15,0
+INSTR lowpass WAVE=SAW ADSR=0,0,15,0 FILTER=LP CUTOFF=$0400 RES=2
+
+VOICE 1 steady:
+  O4 R4 A4 R4
+  contour A2 R4
+  narrow A4 R4 wide A4 R4
+  hiss A4 R4 lowpass A4 R4

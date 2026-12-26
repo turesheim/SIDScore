@@ -30,6 +30,19 @@ public class PlaybackFidelityTest {
 	@Rule public TemporaryFolder folder = new TemporaryFolder();
 	private static final Path ROOT = Files.exists(Path.of("tools")) ? Path.of("") : Path.of("..");
 
+	@Test public void sustainFollowsSidEnvelopeCounter() {
+		for (int value = 0; value <= 15; value++) {
+			var env = new RealtimeAudioPlayer.Env();
+			env.setAdsr(0, 0, value, 0);
+			env.noteOn(true, false);
+			for (int i = 0; i < 2048; i++) env.next(44100);
+			assertEquals("Sustain " + value, value / 15.0, env.next(44100), 1e-6);
+			env.noteOff();
+			for (int i = 0; i < 2048; i++) env.next(44100);
+			assertEquals(0.0, env.next(44100), 1e-6);
+		}
+	}
+
 	@Test public void ricochetIntro() throws Exception {
 		compare(ROOT.resolve("examples/games/Ricochet.sidscore"), 1610);
 	}

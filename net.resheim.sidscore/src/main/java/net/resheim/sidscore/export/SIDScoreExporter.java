@@ -787,7 +787,7 @@ public final class SIDScoreExporter {
 	}
 
 	public void writeSid(Path prg, SIDScoreIR.TimedScore score, Path outSid) throws IOException {
-		writeSid(prg, score, outSid, SidModel.MOS6581, new DriverAddresses(BASIC_LOAD_ADDR, LOAD_ADDR, PLAY_ADDR));
+		writeSid(prg, score, outSid, SidModel.DEFAULT, new DriverAddresses(BASIC_LOAD_ADDR, LOAD_ADDR, PLAY_ADDR));
 	}
 
 	public void writeSid(Path prg, SIDScoreIR.TimedScore score, Path outSid, SidModel model) throws IOException {
@@ -846,7 +846,7 @@ public final class SIDScoreExporter {
 
 		int flags = 0;
 		flags |= (score.system() == SIDScoreIR.VideoSystem.PAL) ? 0x04 : 0x08;
-		flags |= (model != null ? model : SidModel.MOS6581).psidFlagBits();
+		flags |= (model != null ? model : SidModel.DEFAULT).psidFlagBits();
 		write16be(header, 0x76, flags);
 		header[0x78] = 0; // start page
 		header[0x79] = 0; // page length
