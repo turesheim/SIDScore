@@ -41,6 +41,15 @@ public class Reference {
             case 40, 55, 70 -> 8;
             default -> 0;
         });
+        // Launch ends just as PaddleHit arrives. Voice 3 should stay available.
+        run(dir, score, catalog, "handoff", 10, 64, f -> switch (f) {
+            case 0 -> 1;
+            case 9 -> 2;
+            case 15 -> 8;
+            case 24 -> 0x0b;
+            case 29 -> 4;
+            default -> 0;
+        });
         run(dir, score, catalog, "heavy", 10, 512, f -> f % 8 == 0 ? 0x0b : 0);
         run(dir, score, catalog, "extreme", 10, 128, f -> 0x1ff);
         run(dir, score, catalog, "contention", 1, 256, f -> f % 16 == 0 ? 0x0b : 0);
@@ -64,6 +73,8 @@ public class Reference {
             int end = new SIDScoreIR.Resolver().resolve(target).timedScore().loop().orElseThrow().end();
             run(dir, score, catalog, "loop" + tune, tune, end + 1,
                     f -> f == end - 1 ? 2 : f == end ? 0x19 : 0);
+            run(dir, score, catalog, "prepare" + tune, tune, end + 1,
+                    f -> f == end - 2 ? 2 : f == end - 1 ? 0x19 : 0);
         }
     }
 

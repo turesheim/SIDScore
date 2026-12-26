@@ -1214,14 +1214,14 @@ Rules:
 - PITCH uses the same note spelling as normal voice bodies.
 - FREQ writes a raw SID frequency value.
 - PW, HIPULSE, and LOWPULSE follow the same rules as instrument pulse-width parameters.
-- ADSR writes all four envelope nibbles.
+- Each effect starts with ADSR values of `0,0,15,0`. ADSR writes all four envelope nibbles.
 - ATTACK, DECAY, SUSTAIN, and RELEASE override individual ADSR nibbles.
 - FILTER sets the global SID filter mode bits.
 - FILTERROUTE writes the raw SID `$D417` low nibble. Bits 0, 1, and 2 route voices 1, 2, and 3 through
   the filter; bit 3 routes the external input. Values are `0..15` or `$0..$F`.
 - CUTOFF and RES affect the global SID filter cutoff and resonance.
 - VOLUME affects the global SID volume register.
-- RESET forces oscillator reset at that tick.
+- RESET resets the oscillator once at that tick. The runtime pulses TEST and clears it in the same tick, preserving the waveform and gate.
 
 Example:
 

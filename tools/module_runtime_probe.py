@@ -49,7 +49,7 @@ def run(program):
         call(effect, 1)
         if tick < 3:
             assert effect.mem[0xD404] == 0x81, 'Music overwrote active effect'
-            assert all(value == 0x81 for address, value in effect.mem.writes if address == 0xD404), 'Music gate leaked into effect'
+            assert [v for a, v in effect.mem.writes if a == 0xD404] == ([0, 0x81] if tick == 0 else [0x81]), 'Music gate leaked into effect'
             assert effect.mem[0xD418] == 0x15
             assert all(value == 0x15 for address, value in effect.mem.writes if address == 0xD418), 'Transient music volume leaked into effect'
         else:
