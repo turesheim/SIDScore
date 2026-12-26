@@ -60,16 +60,17 @@ public class SIDScoreCLIStatsTest {
 		assertTrue(log.contains(String.format("$0801-$%04X", 0x0800 + loaded)));
 	}
 
-	@Test public void selectorCountsOneSlotAndWholePages() throws Exception {
-		String log = export("--prg all.prg --sid all.sid");
+	@Test public void residentBundlesCountTheModuleOnlyOnce() throws Exception {
+		String log = export("--prg all.prg --sid all.sid --asm selector.asm --module-asm game.asm");
 		Path root = folder.getRoot().toPath();
 		assertEquals(Files.size(root.resolve("all.sid")) - 126, bytes(log, "SID image RAM: "));
-		assertEquals(Files.size(root.resolve("all.prg")) - 2, bytes(log, "PRG parts: loader ")
-				+ bytes(log, ", selector ") + bytes(log, ", packed tunes "));
-		assertEquals(bytes(log, "Tune 1: ") + bytes(log, "Tune 2: "), bytes(log, ", packed tunes "));
-		int pages = bytes(log, "Relocated selector and packed tunes RAM: ");
-		assertEquals(0, pages % 256);
-		assertEquals(pages + bytes(log, "Unpacked tune slot RAM: "), bytes(log, "Runtime RAM: "));
-		assertEquals(4, log.split("Runtime player: ").length - 1);
+		long loaded = Files.size(root.resolve("all.prg")) - 2;
+		assertEquals(loaded, bytes(log, "PRG image RAM: "));
+		assertEquals(loaded, bytes(log, "Resident module: ") + bytes(log, "PRG wrapper: "));
+		assertEquals(bytes(log, "Resident module: "), bytes(log, "Runtime player: ")
+				+ bytes(log, "music data: ") + bytes(log, "effect data: "));
+		assertEquals(loaded, bytes(log, "Runtime RAM: "));
+		assertTrue(Files.readString(root.resolve("selector.asm")).contains("sidscore_selector_wait:"));
+		assertTrue(Files.readString(root.resolve("game.asm")).contains(".namespace Score"));
 	}
 }

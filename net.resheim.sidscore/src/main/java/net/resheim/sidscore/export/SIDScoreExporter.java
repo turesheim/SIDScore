@@ -109,6 +109,10 @@ public final class SIDScoreExporter {
 
 	String toModuleAsm(List<SIDScoreIR.TimedScore> tunes, String namespace, boolean sharePlayer) {
 		ModuleBank bank = sharePlayer && compress && tunes != null ? ModuleBank.create(tunes) : null;
+		return moduleSource(tunes, namespace, bank);
+	}
+
+	private String moduleSource(List<SIDScoreIR.TimedScore> tunes, String namespace, ModuleBank bank) {
 		return SIDScoreModuleAsmGenerator.generate(tunes, namespace,
 				score -> buildAsm(score, Layout.MODULE, bank), bank != null);
 	}
@@ -254,54 +258,7 @@ public final class SIDScoreExporter {
 		sb.append("  rts\n\n");
 
 		if (installIrq) {
-			sb.append("install_irq:\n");
-			sb.append("  sei\n");
-			sb.append("  lda $0314\n");
-			sb.append("  sta old_irq\n");
-			sb.append("  lda $0315\n");
-			sb.append("  sta old_irq+1\n");
-			sb.append("  lda #$7f\n");
-			sb.append("  sta $dc0d\n");
-			sb.append("  sta $dd0d\n");
-			sb.append("  lda $dc0d\n");
-			sb.append("  lda $dd0d\n");
-			sb.append("  lda $d011\n");
-			sb.append("  and #$7f\n");
-			sb.append("  sta $d011\n");
-			sb.append("  lda #$" + hex2(RASTER_LINE) + "\n");
-			sb.append("  sta $d012\n");
-			sb.append("  lda #$01\n");
-			sb.append("  sta $d019\n");
-			sb.append("  sta $d01a\n");
-			sb.append("  lda #<irq\n");
-			sb.append("  sta $0314\n");
-			sb.append("  lda #>irq\n");
-			sb.append("  sta $0315\n");
-			sb.append("  cli\n");
-			sb.append("  rts\n\n");
-
-			sb.append("irq:\n");
-			sb.append("  pha\n");
-			sb.append("  txa\n");
-			sb.append("  pha\n");
-			sb.append("  tya\n");
-			sb.append("  pha\n");
-			sb.append("  lda $d019\n");
-			sb.append("  and #$01\n");
-			sb.append("  beq irq_done\n");
-			sb.append("  sta $d019\n");
-			sb.append("  jsr play\n");
-			sb.append("  jsr sidscore_prg_border_fx\n");
-			sb.append("irq_done:\n");
-			sb.append("  pla\n");
-			sb.append("  tay\n");
-			sb.append("  pla\n");
-			sb.append("  tax\n");
-			sb.append("  pla\n");
-			sb.append("  jmp (old_irq)\n\n");
-
-			sb.append("old_irq:\n");
-			sb.append("  .word 0\n\n");
+			appendIrq(sb, "play", true);
 		}
 
 		sb.append("v1_ptr:\n");
@@ -399,8 +356,10 @@ public final class SIDScoreExporter {
 		}
 
 		if (!module) sb.append("*=* \"DATA\"\nsidscore_score_start:\n");
-		if (bank != null) bank.appendData(sb);
-		else if (encoding.dictionary() != null) encoding.dictionary().appendData(sb);
+		if (bank != null) {
+			sb.append("bank_data:\n");
+			bank.appendData(sb);
+		} else if (encoding.dictionary() != null) encoding.dictionary().appendData(sb);
 		else for (int v = 1; v <= 3; v++) appendVoiceData(sb, v, encoding);
 		appendPwTables(sb, score);
 		appendWaveTables(sb, score);
@@ -408,6 +367,7 @@ public final class SIDScoreExporter {
 		appendPitchTables(sb, score);
 		appendVibratoTables(sb, vibratoTables);
 		appendFilterTables(sb, score);
+		if (bank != null) sb.append("bank_end:\n");
 		if (bank != null || noteTableBytes(score) > 0) appendNoteFreqTable(sb, score);
 		if (!module) {
 			// Measure emitted code and state, including the standalone play trampoline.
@@ -770,6 +730,10 @@ public final class SIDScoreExporter {
 
 	/** Player plus score bytes, when the backend emits SIDScore layout information. */
 	public OptionalInt assembleWithCoreSize(Path asm, Path outPrg) throws IOException, InterruptedException {
+		return measurement(assembleLog(asm, outPrg), "SIDScore core bytes ");
+	}
+
+	private String assembleLog(Path asm, Path outPrg) throws IOException, InterruptedException {
 		Path kickAssJar = resolveKickAssJar();
 		if (kickAssJar == null) {
 			throw new IOException("KickAssembler jar not found. Set -D" + KICKASS_JAR_PROPERTY
@@ -792,8 +756,11 @@ public final class SIDScoreExporter {
 		if (code != 0) {
 			throw new IOException("KickAssembler failed (exit " + code + "):\n" + new String(out, StandardCharsets.UTF_8));
 		}
-		String prefix = "SIDScore core bytes ";
-		return new String(out, StandardCharsets.UTF_8).lines().map(String::trim)
+		return new String(out, StandardCharsets.UTF_8);
+	}
+
+	private OptionalInt measurement(String log, String prefix) {
+		return log.lines().map(String::trim)
 				.filter(line -> line.startsWith(prefix)).map(line -> line.substring(prefix.length()))
 				.filter(value -> value.matches("[0-9]{1,5}")).mapToInt(Integer::parseInt).findFirst();
 	}
@@ -3111,6 +3078,203 @@ public final class SIDScoreExporter {
 		return new SelectorMatch(bestOffset, bestLength);
 	}
 
+
+	private void appendIrq(StringBuilder sb, String play, boolean visuals) {
+		sb.append("install_irq:\n");
+		sb.append("  sei\n");
+		sb.append("  lda $0314\n");
+		sb.append("  sta old_irq\n");
+		sb.append("  lda $0315\n");
+		sb.append("  sta old_irq+1\n");
+		sb.append("  lda #$7f\n");
+		sb.append("  sta $dc0d\n");
+		sb.append("  sta $dd0d\n");
+		sb.append("  lda $dc0d\n");
+		sb.append("  lda $dd0d\n");
+		sb.append("  lda $d011\n");
+		sb.append("  and #$7f\n");
+		sb.append("  sta $d011\n");
+		sb.append("  lda #$" + hex2(RASTER_LINE) + "\n");
+		sb.append("  sta $d012\n");
+		sb.append("  lda #$01\n");
+		sb.append("  sta $d019\n");
+		sb.append("  sta $d01a\n");
+		sb.append("  lda #<irq\n");
+		sb.append("  sta $0314\n");
+		sb.append("  lda #>irq\n");
+		sb.append("  sta $0315\n");
+		sb.append("  cli\n");
+		sb.append("  rts\n\n");
+
+		sb.append("irq:\n");
+		sb.append("  pha\n");
+		sb.append("  txa\n");
+		sb.append("  pha\n");
+		sb.append("  tya\n");
+		sb.append("  pha\n");
+		sb.append("  lda $d019\n");
+		sb.append("  and #$01\n");
+		sb.append("  beq irq_done\n");
+		sb.append("  sta $d019\n");
+		sb.append("  jsr ").append(play).append("\n");
+		if (visuals) sb.append("  jsr sidscore_prg_border_fx\n");
+		sb.append("irq_done:\n");
+		sb.append("  pla\n");
+		sb.append("  tay\n");
+		sb.append("  pla\n");
+		sb.append("  tax\n");
+		sb.append("  pla\n");
+		sb.append("  jmp (old_irq)\n\n");
+
+		sb.append("old_irq:\n");
+		sb.append("  .word 0\n\n");
+	}
+
+	private void appendSelectorKeys(StringBuilder sb, int count) {
+		sb.append("sidscore_selector_key_to_index:\n");
+		sb.append("  cmp #$31\n");
+		sb.append("  bcc sidscore_selector_key_letter\n");
+		sb.append("  cmp #$3a\n");
+		sb.append("  bcs sidscore_selector_key_letter\n");
+		sb.append("  sec\n");
+		sb.append("  sbc #$31\n");
+		sb.append("  cmp #$").append(hex2(count)).append("\n");
+		sb.append("  bcs sidscore_selector_key_invalid\n");
+		sb.append("  clc\n");
+		sb.append("  rts\n");
+		sb.append("sidscore_selector_key_letter:\n");
+		sb.append("  cmp #$41\n");
+		sb.append("  bcc sidscore_selector_key_invalid\n");
+		sb.append("  cmp #$5b\n");
+		sb.append("  bcs sidscore_selector_key_invalid\n");
+		sb.append("  sec\n");
+		sb.append("  sbc #$38\n");
+		sb.append("  cmp #$").append(hex2(count)).append("\n");
+		sb.append("  bcs sidscore_selector_key_invalid\n");
+		sb.append("  clc\n");
+		sb.append("  rts\n");
+		sb.append("sidscore_selector_key_invalid:\n");
+		sb.append("  sec\n");
+		sb.append("  rts\n\n");
+	}
+
+	private void appendSelectorScreen(StringBuilder sb, List<SIDScoreIR.TimedScore> tunes) {
+		sb.append("sidscore_selector_screen:\n");
+		sb.append("  lda #$06\n");
+		sb.append("  sta BORDER_COLOR\n");
+		sb.append("  lda #$00\n");
+		sb.append("  sta BACKGROUND_COLOR\n");
+		sb.append("  ldx #$00\n");
+		sb.append("sidscore_selector_clear_loop:\n");
+		sb.append("  lda #$20\n");
+		for (int page = 0; page < 4; page++) {
+			sb.append("  sta $").append(hex4(0x0400 + page * 0x0100)).append(",x\n");
+		}
+		sb.append("  lda #$0e\n");
+		for (int page = 0; page < 4; page++) {
+			sb.append("  sta $").append(hex4(0xD800 + page * 0x0100)).append(",x\n");
+		}
+		sb.append("  inx\n");
+		sb.append("  bne sidscore_selector_clear_loop\n");
+		List<PrgScreenLine> lines = prgSelectorLines(tunes);
+		for (int i = 0; i < lines.size(); i++) {
+			sb.append("  jsr sidscore_selector_line_").append(i).append("\n");
+		}
+		sb.append("  rts\n\n");
+		for (int i = 0; i < lines.size(); i++) {
+			appendSelectorScreenLine(sb, i, lines.get(i));
+		}
+	}
+
+	public record BundleStats(int load, int bytes, int module, int music, int effects) {}
+
+	/** The built-in driver can use a resident module instead of unpacking player images. */
+	public boolean supportsResidentBundle(List<SIDScoreIR.TimedScore> tunes) {
+		return compress && tunes.size() > 1 && tunes.size() <= 254
+				&& (ModuleBank.create(tunes) != null || tunes.stream().anyMatch(t -> !t.effects().isEmpty()));
+	}
+
+	public BundleStats writeResidentPrg(List<SIDScoreIR.TimedScore> tunes, Path asm, Path prg)
+			throws IOException, InterruptedException {
+		if (tunes.size() > PRG_SELECTOR_MAX_TUNES)
+			throw new IOException("PRG selector supports at most " + PRG_SELECTOR_MAX_TUNES + " tunes");
+		StringBuilder out = new StringBuilder("""
+				// SIDScore standalone selector. Use --module-asm for a host-owned IRQ.
+				.const SCREEN_RAM = $0400
+				.const COLOR_RAM = $d800
+				.const BORDER_COLOR = $d020
+				.const BACKGROUND_COLOR = $d021
+				*=$0801 "BASIC"
+				""");
+		appendBasicSysStub(out, STANDALONE_START);
+		out.append("""
+				*=$0810 "SELECTOR"
+				  jsr sidscore_selector_screen
+				sidscore_selector_wait:
+				  jsr $ffe4
+				  beq sidscore_selector_wait
+				  jsr sidscore_selector_key_to_index
+				  bcs sidscore_selector_wait
+				  sei
+				  adc #1
+				  jsr Score.init
+				  lda old_irq+1
+				  bne sidscore_resume
+				  jsr install_irq
+				sidscore_resume:
+				  cli
+				  jmp sidscore_selector_wait
+				""");
+		appendIrq(out, "Score.play", false);
+		appendSelectorKeys(out, tunes.size());
+		appendSelectorScreen(out, tunes);
+		return assembleResident(out, tunes, asm, prg);
+	}
+
+	public BundleStats writeResidentSid(List<SIDScoreIR.TimedScore> tunes, Path sid, SidModel model, int start)
+			throws IOException, InterruptedException {
+		// PSID passes a zero-based index in A. The module accepts 1..N.
+		StringBuilder out = new StringBuilder("""
+				*=$1000 "SID"
+				  clc
+				  adc #1
+				  jmp Score.init
+				  jmp Score.play
+				""");
+		Path prg = Files.createTempFile("sidscore-resident-", ".prg");
+		try {
+			var stats = assembleResident(out, tunes, null, prg);
+			writeSid(prg, tunes.getFirst(), sid, model, new DriverAddresses(LOAD_ADDR, LOAD_ADDR, LOAD_ADDR + 6),
+					tunes.size(), start);
+			return stats;
+		} finally {
+			deleteIfExists(prg);
+		}
+	}
+
+	private BundleStats assembleResident(StringBuilder out, List<SIDScoreIR.TimedScore> tunes, Path asm, Path prg)
+			throws IOException, InterruptedException {
+		Path source = asm != null ? asm : Files.createTempFile("sidscore-resident-", ".asm");
+		try {
+			var bank = ModuleBank.create(tunes);
+			out.append("module_start:\n").append(moduleSource(tunes, "Score", bank));
+			out.append(".print \"Module bytes \" + (* - module_start)\n");
+			if (bank != null)
+				out.append(".print \"Music bytes \" + (Score.tune1.bank_end - Score.tune1.bank_data)\n");
+			if (tunes.stream().anyMatch(t -> !t.effects().isEmpty()))
+				out.append(".print \"Effect bytes \" + (* - Score.sfx_data_1)\n");
+			out.append(".if (* > $a000) .error \"Player overlaps BASIC ROM. Use --single-tune\"\n");
+			Files.writeString(source, out, StandardCharsets.US_ASCII);
+			if (prg == null) return null;
+			String log = assembleLog(source, prg);
+			int bytes = Math.toIntExact(Files.size(prg) - 2);
+			return new BundleStats(prgEndExclusive(prg) - bytes, bytes, measurement(log, "Module bytes ").orElseThrow(),
+					measurement(log, "Music bytes ").orElse(-1), measurement(log, "Effect bytes ").orElse(0));
+		} finally {
+			if (asm == null) deleteIfExists(source);
+		}
+	}
+
 	private String buildPrgSelectorAsm(List<SelectorPayload> payloads,
 			List<SIDScoreIR.TimedScore> tunes,
 			DriverAddresses addresses,
@@ -3188,32 +3352,7 @@ public final class SIDScoreExporter {
 		sb.append("  jsr $").append(hex4(addresses.initAddress())).append("\n");
 		sb.append("  jmp sidscore_selector_running\n\n");
 
-		sb.append("sidscore_selector_key_to_index:\n");
-		sb.append("  cmp #$31\n");
-		sb.append("  bcc sidscore_selector_key_letter\n");
-		sb.append("  cmp #$3a\n");
-		sb.append("  bcs sidscore_selector_key_letter\n");
-		sb.append("  sec\n");
-		sb.append("  sbc #$31\n");
-		sb.append("  cmp #$").append(hex2(payloads.size())).append("\n");
-		sb.append("  bcs sidscore_selector_key_invalid\n");
-		sb.append("  clc\n");
-		sb.append("  rts\n");
-		sb.append("sidscore_selector_key_letter:\n");
-		sb.append("  cmp #$41\n");
-		sb.append("  bcc sidscore_selector_key_invalid\n");
-		sb.append("  cmp #$5b\n");
-		sb.append("  bcs sidscore_selector_key_invalid\n");
-		sb.append("  sec\n");
-		sb.append("  sbc #$38\n");
-		sb.append("  cmp #$").append(hex2(payloads.size())).append("\n");
-		sb.append("  bcs sidscore_selector_key_invalid\n");
-		sb.append("  clc\n");
-		sb.append("  rts\n");
-		sb.append("sidscore_selector_key_invalid:\n");
-		sb.append("  sec\n");
-		sb.append("  rts\n\n");
-
+		appendSelectorKeys(sb, payloads.size());
 		sb.append("sidscore_selector_load:\n");
 		sb.append("  sei\n");
 		sb.append("  lda #$00\n");
@@ -3362,32 +3501,7 @@ public final class SIDScoreExporter {
 		sb.append("  sta $01\n");
 		sb.append("  rts\n\n");
 
-		sb.append("sidscore_selector_screen:\n");
-		sb.append("  lda #$06\n");
-		sb.append("  sta BORDER_COLOR\n");
-		sb.append("  lda #$00\n");
-		sb.append("  sta BACKGROUND_COLOR\n");
-		sb.append("  ldx #$00\n");
-		sb.append("sidscore_selector_clear_loop:\n");
-		sb.append("  lda #$20\n");
-		for (int page = 0; page < 4; page++) {
-			sb.append("  sta $").append(hex4(0x0400 + page * 0x0100)).append(",x\n");
-		}
-		sb.append("  lda #$0e\n");
-		for (int page = 0; page < 4; page++) {
-			sb.append("  sta $").append(hex4(0xD800 + page * 0x0100)).append(",x\n");
-		}
-		sb.append("  inx\n");
-		sb.append("  bne sidscore_selector_clear_loop\n");
-		List<PrgScreenLine> lines = prgSelectorLines(tunes);
-		for (int i = 0; i < lines.size(); i++) {
-			sb.append("  jsr sidscore_selector_line_").append(i).append("\n");
-		}
-		sb.append("  rts\n\n");
-		for (int i = 0; i < lines.size(); i++) {
-			appendSelectorScreenLine(sb, i, lines.get(i));
-		}
-
+		appendSelectorScreen(sb, tunes);
 		sb.append("sidscore_selector_selected:\n");
 		sb.append("  .byte $00\n");
 		sb.append("sidscore_selector_memcfg:\n");

@@ -24,7 +24,7 @@ record ModuleBank(List<Channel> channels) {
 	Channel channel(int v) { return channels.get(v - 1); }
 
 	static ModuleBank create(List<TimedScore> tunes) {
-		if (tunes.stream().filter(t -> !t.voices().isEmpty()).limit(2).count() < 2) return null;
+		if (tunes.size() < 2 || tunes.stream().allMatch(t -> t.voices().isEmpty())) return null;
 		var first = tunes.getFirst();
 		for (var tune : tunes) {
 			if (tune.system() != first.system() || !tune.tables().equals(first.tables())) return null;

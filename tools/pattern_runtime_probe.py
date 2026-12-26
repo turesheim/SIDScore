@@ -151,6 +151,53 @@ def selector(directory):
             raise AssertionError(f'selector stalled at {cpu.pc:04x}')
 
 
+def resident(directory):
+    host = (directory / 'host.prg').read_bytes()
+    module = machine(host)
+    sid = (directory / 'all.sid').read_bytes()
+    assert sid[:4] == b'PSID' and sid[14:18] == bytes([0, 10, 0, 10])
+    assert sid[119] & 0x3c == 0x24  # PAL, 8580
+    init, play = (int.from_bytes(sid[i:i+2], 'big') for i in (10, 12))
+    psid = machine(sid[int.from_bytes(sid[6:8], 'big'):])
+    prg = (directory / 'all.prg').read_bytes()
+    assert len(prg) < 13 * 1024 and len(sid) < 12 * 1024
+    selector = machine(prg)
+    selector.mem[0x314:0x316] = bytes([0x31, 0xea])
+    selector.mem[0xffe4] = selector.mem[0xea31] = 0x60  # GETIN, chained IRQ
+
+    def key(pc, value):
+        selector.init(pc, 0, 0, 0)
+        selector.mem.writes.clear()
+        for _ in range(50000):
+            if selector.pc == 0xffe4:
+                if value is None:
+                    return selector.mem.writes
+                selector.a = ord(value)
+                selector.flags &= ~2
+                value = None
+            assert selector.step()
+        raise AssertionError('selector did not return to GETIN')
+
+    assert not key(0x0810, '0')
+    # Restart at the GETIN call after simulating each IRQ from a fresh stack.
+    wait = 0x0813
+    for index in [*range(10), 4, 0]:
+        expected = call(module, word(host, 2), index + 1)
+        assert expected == call(psid, init, index), index
+        assert expected == key(wait, '123456789A'[index]), index
+        assert not key(wait, 'B')
+        irq = word(selector.mem, 0x314)
+        assert irq != 0xea31
+        audible = False
+        for frame in range(1620 if index == 0 else 100):
+            expected = call(module, word(host, 4))
+            assert expected == call(psid, play), (index, frame)
+            selector.mem[0xd019] = 1
+            assert expected == call(selector, irq), (index, frame)
+            audible |= any(selector.mem[a] & 1 for a in (0xd404, 0xd40b, 0xd412))
+        assert audible, index
+
+
 def bank(directory):
     players = []
     for name in ('separate', 'bank'):
@@ -171,7 +218,9 @@ def bank(directory):
 
 if __name__ == '__main__':
     directory = Path(sys.argv[1])
-    if sys.argv[2] == 'bank':
+    if sys.argv[2] == 'resident':
+        resident(directory)
+    elif sys.argv[2] == 'bank':
         bank(directory)
     elif sys.argv[2] == 'tables':
         tables(directory)

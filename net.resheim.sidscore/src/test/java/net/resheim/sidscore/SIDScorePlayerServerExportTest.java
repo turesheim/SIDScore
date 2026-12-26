@@ -67,6 +67,30 @@ public class SIDScorePlayerServerExportTest {
 			  O4 L8 C D
 			""";
 
+	@Test public void wholeScoreExportsUseEditorBufferAndSelectedSidStart() throws Exception {
+		Path dir = Files.createTempDirectory("sidscore-srap-bundle-");
+		try (ServerHarness server = ServerHarness.start()) {
+			server.hello();
+			Path source = dir.resolve("test.sidscore");
+			String text = SOURCE + "\nTUNE 2 { VOICE 1 lead: E4 }\n";
+			for (int format : new int[] {1, 2, 4, 5}) {
+				Path file = dir.resolve("out-" + format);
+				assertExport(server, source, source.toUri().toString(), file, format, text, 2);
+				if (format == 4) {
+					byte[] sid = Files.readAllBytes(file);
+					assertEquals(2, sid[15]);
+					assertEquals(2, sid[17]);
+				} else if (format == 1 || format == 5) {
+					String asm = Files.readString(file);
+					assertTrue(asm.contains(".namespace Score"));
+					assertEquals(format == 1, asm.contains("install_irq:"));
+				}
+			}
+		} finally {
+			deleteRecursively(dir);
+		}
+	}
+
 	@Test
 	public void exportSourceWritesAsmPrgSidAndWavOverSrap() throws Exception {
 		Path workDir = Files.createTempDirectory("sidscore-srap-export-test-");
@@ -220,6 +244,11 @@ public class SIDScorePlayerServerExportTest {
 
 	private static void assertExport(ServerHarness server, Path sourcePath, String sourceUri, Path outputPath,
 			int format, String sourceText) throws Exception {
+		assertExport(server, sourcePath, sourceUri, outputPath, format, sourceText, 1);
+	}
+
+	private static void assertExport(ServerHarness server, Path sourcePath, String sourceUri, Path outputPath,
+			int format, String sourceText, int tune) throws Exception {
 		long requestId = 300 + format;
 		byte[] sourceBytes = sourceText.getBytes(StandardCharsets.UTF_8);
 		server.send(SrapProtocol.EXPORT_SOURCE, SrapProtocol.payload()
@@ -233,7 +262,7 @@ public class SIDScorePlayerServerExportTest {
 				.str(outputPath.toString())
 				.u32(sourceBytes.length)
 				.bytes(sourceBytes)
-				.u16(1)
+				.u16(tune)
 				.toByteArray());
 
 		SrapProtocol.PayloadReader result = SrapProtocol.reader(

@@ -321,7 +321,7 @@ u32 requestId
 str sourceUri
 str sourcePath
 u8  sidModel          0=default, 1=6581, 2=8580
-u8  exportFormat      1=ASM, 2=PRG, 3=WAV, 4=SID
+u8  exportFormat      1=ASM, 2=PRG, 3=WAV, 4=SID, 5=ASM include
 u8  reserved[2]
 str outputPath
 u32 sourceByteLength
@@ -335,17 +335,17 @@ without requiring a save first. `sourcePath` is used as the base path for
 relative imports and diagnostics. `outputPath` is a local filesystem path that
 the server process can write.
 
-ASM and PRG exports use the SIDScore reference driver in standalone PRG mode.
-PRG export may create temporary intermediate ASM internally, but the protocol
-result reports the requested PRG output path. SID export emits a PSID file using
-the SIDScore reference driver in PSID callback mode. ASM, PRG and SID exports
-preserve the selected tune's loop. WAV export renders offline and uses the
-declared pass count for finite loops or one pass for endless loops. Protocol
-version 1 has no pass-count override.
+ASM and PRG export a standalone player with a selector for multi-tune
+scores. SID exports all declared tunes as PSID, with the one-based
+`tuneNumber` as the starting song. A live instrument override applies to
+the selected SID tune. WAV renders the selected tune offline, using the
+declared pass count for finite loops or one pass for endless loops.
 
-`tuneNumber` has the same meaning and validation rules as for `PLAY_SOURCE`.
-Live MIDI settings and live instrument overrides do not change export
-semantics; export uses the resolved score source.
+Format 5 writes a relocatable KickAssembler include for the resolved
+score. It exports `Score.init` (A = one-based tune), `Score.play` (once per
+frame), and `Score.tuneN.effect_Name`. The host provides placement and
+IRQ handling and reserves zero-page `$fb–$fc` during calls. Older servers
+may reject format 5 as unsupported.
 
 On success, the server sends `EXPORT_RESULT`. On failure, it sends `ERROR` with
 the matching `requestId`.
@@ -354,7 +354,7 @@ the matching `requestId`.
 
 ```text
 u32 requestId
-u8  exportFormat      1=ASM, 2=PRG, 3=WAV, 4=SID
+u8  exportFormat      1=ASM, 2=PRG, 3=WAV, 4=SID, 5=ASM include
 u8  reserved[3]
 str outputPath
 u64 outputByteLength

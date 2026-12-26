@@ -190,9 +190,10 @@ java -cp net.resheim.sidscore/bin/classes:net.resheim.sidscore/lib/antlr-runtime
 
 ## Playback and export support
 
-SRAP playback and WAV rendering support musical `VOICE` bodies and `EFFECT` timelines. The current CLI `--asm`, `--prg` and `--sid` export path compiles musical voices and their instrument sequences, but omits `EFFECT` timelines. An effect-only score therefore exports a silent player through that path; a mixed score exports its musical voices without its effects.
-
-Use the embedded module API below when exporting callable effects for a host C64 program. Converted game scores can contain substantial `EFFECT` timelines, so hearing them in SRAP does not establish that an ordinary CLI export will reproduce them.
+The built-in multi-tune player supports music and effect timelines in
+PRG, standalone ASM and PSID exports. Selecting an effect-only tune starts
+its effects. Single-tune standalone exports still compile only music.
+For a callable KickAssembler include with effects, use `--module-asm`.
 
 Use `--tune N` to audition or render a particular tune. By default, SID export
 retains all tunes and uses `N` as the PSID's starting tune. ASM and PRG exports
@@ -219,12 +220,17 @@ Depth is one per voice, with no return address left on the CPU stack between
 frames. A decoder JSR temporarily uses two stack bytes. Zero-page use and
 the host init/play/effect API are unchanged.
 
-Multi-tune PRGs load at `$0801` below BASIC ROM. The startup stub at
-`$0810` moves the selector and packed images backwards above the largest
-player with ROM and I/O banked out. Similar images can reuse one complete
-base image, skipping unchanged bytes while unpacking the differences.
-The selector restores the memory configuration before starting each player.
-Use `--single-tune` if the bundle exceeds the load or relocation limits.
+Multi-tune PRGs load at `$0801`. The selector starts at `$0810` and
+accepts 1–9 and A–Z. The resident player switches tunes without copying
+or unpacking code. PSID loads the module with a nine-byte adapter at
+`$1000` that converts the zero-based init index to a one-based selection.
+PSID hosts call play at `$1006`. Both wrappers must fit below `$A000`.
+
+The built-in driver uses a resident module for compatible music banks
+and for multi-tune scores with effects within the module limits below.
+Music-only scores that cannot share a bank and external drivers retain
+the separate-image path. Its PRG selector relocates packed data above
+the largest unpacked player. Use `--single-tune` to export one music part.
 
 Each voice includes only the modulation routines and state needed by its
 instruments, including those selected later in the tune. A pulse-width
@@ -276,11 +282,11 @@ peaked at 3,495 cycles, up from 1,636 with fixed frequency deltas.
 The shared scaler temporarily uses three stack bytes for its call and
 saved sign. It reuses the player's existing zero-page scratch space.
 
-The ten-selection Ricochet PRG shrank from 58,199 to 20,619 bytes on
-disk. It loads through `$5889`. Its relocated selector and data occupy
-`$2C00` through `$7B89` before page rounding. The load size excludes the
-space reserved at runtime for the unpacked player. The selector keeps
-the existing CLI limitation for effect-only tunes described above.
+The ten-selection Ricochet PRG occupies 12,664 bytes on disk and
+12,662 bytes in RAM (`$0801–$3976`), down from 27,243 bytes in RAM.
+The PSID file occupies 12,019 bytes and loads 11,893 bytes at
+`$1000–$3E74`. Alignment of indirect jump vectors can change the module
+size by one byte depending on placement.
 
 For games, the callable Ricochet module uses 11,883 bytes for all ten
 selections, including effects and player state. Separate music engines
@@ -304,6 +310,26 @@ to compare ordered SID register writes per frame, exercise module effects
 and restarts, and verify reconstructed player images against standalone PRGs.
 
 ## Embed music and sound effects in a C64 program
+
+Export with `--module-asm Ricochet.module.asm --no-play`. Place the
+include at a free address in your KickAssembler program and call it
+from your own code. For example, with Ricochet:
+
+```asm
+startMusic:
+  lda #10
+  jsr Score.init
+  rts
+playFrame:
+  jmp Score.play
+launch:
+  jmp Score.tune5.effect_Launch
+
+#import "Ricochet.module.asm"
+```
+
+Reserve `$fb–$fc` while calling the module and keep calls from interrupting
+one another. The include has no BASIC launcher, fixed address or IRQ.
 
 Use a relocatable module to play SIDScore music and trigger sound effects from a program that already manages its own frame IRQ. An effect can temporarily take over a SID voice; when it finishes, the music continues at its current position. Effects from every subtune share the same voice allocation and priority rules.
 
@@ -459,7 +485,12 @@ the note-frequency table. Add the score and the reported launcher, IRQ,
 display and padding bytes to get the loaded image size. File headers are
 excluded. Address ranges include both endpoints.
 
-For a multi-tune PRG the report lists each packed payload and its unpacked
+Resident exports report the assembled module and wrapper separately.
+The shared player includes state and the frequency table. Music and effect
+data are counted once. The selected tune summary estimates a separate
+single-tune export.
+
+For legacy packed PRGs the report lists each payload and its unpacked
 size. The runtime total counts one slot for the largest tune plus the
 relocated selector and packed data rounded up to whole pages. The load and
 runtime ranges overlap. Do not add them together. These figures cover image

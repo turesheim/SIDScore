@@ -272,5 +272,13 @@ public class VoiceCompressionTest {
 		// Exclude load address and the test host's three entry vectors.
 		assertTrue(Files.size(dir.resolve("bank.prg")) - 8 < 12 * 1024);
 		probe("bank");
+		exporter.writeResidentPrg(tunes, null, dir.resolve("all.prg"));
+		exporter.writeResidentSid(tunes, dir.resolve("all.sid"), net.resheim.sidscore.sid.SidModel.MOS8580, 10);
+		// Assemble the include at a different host address with no launcher or IRQ.
+		Files.writeString(dir.resolve("music.asm"), exporter.toModuleAsm(tunes, "Score"));
+		Path host = dir.resolve("host.asm");
+		Files.writeString(host, "*=$4000\n.word Score.init, Score.play\n#import \"music.asm\"\n");
+		exporter.assemble(host, dir.resolve("host.prg"));
+		probe("resident");
 	}
 }
