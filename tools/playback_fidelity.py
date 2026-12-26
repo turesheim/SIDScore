@@ -74,10 +74,10 @@ def live_effects(directory):
     init, play = word(host, 2), word(host, 4)
     baseline, mixed = machine(host), machine(host)
     for cpu in (baseline, mixed):
-        call(cpu, init, 10)  # Bank Shot reserves voice 3 for effects.
+        call(cpu, init, reference[0])  # Both fixtures reserve voice 3 for effects.
         call(cpu, play)
-    pos = 0
-    for index in range(9):
+    pos = 2
+    for index in range(reference[1]):
         call(mixed, word(host, 6 + index * 2))
         length = reference[pos]
         pos += 1
@@ -91,11 +91,17 @@ def live_effects(directory):
             if frame == length:
                 assert baseline.mem[0xd400:0xd419] == mixed.mem[0xd400:0xd419], (index, 'release')
                 continue
-            expected = reference[pos:pos + 7]
+            expected = bytearray(reference[pos:pos + 7])
             pos += 7
+            controls = [0] if frame == 0 else []
+            if expected[4] & 8:
+                # SRAP resets once, then renders the same frame with TEST clear.
+                controls.append(expected[4])
+                expected[4] &= ~8
+            controls.append(expected[4])
             actual = mixed.mem[0xd40e:0xd415]
             assert expected == actual, (index, frame, expected.hex(), actual.hex())
-            assert [v for a, v in writes if a == 0xd412] == ([0] if frame == 0 else []) + [expected[4]], (index, frame, 'gate')
+            assert [v for a, v in writes if a == 0xd412] == controls, (index, frame, 'gate')
     assert pos == len(reference)
 
 

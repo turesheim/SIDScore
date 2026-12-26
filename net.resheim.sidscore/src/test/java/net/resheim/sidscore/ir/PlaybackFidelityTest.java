@@ -34,6 +34,21 @@ public class PlaybackFidelityTest {
 		compare(ROOT.resolve("examples/games/Ricochet.sidscore"), 1610);
 	}
 
+	@Test public void instrumentChangesAndReleaseGaps() throws Exception {
+		Path source = folder.getRoot().toPath().resolve("transitions.sidscore");
+		Files.writeString(source, """
+				SYSTEM PAL
+				TEMPO 120
+				TABLE wave edge { SAW @1 PULSE HOLD }
+				INSTR bright WAVE=PULSE ADSR=0,3,10,8 PW=$0380 WAVESEQ=edge
+				INSTR soft WAVE=TRI ADSR=3,5,4,2
+				VOICE 1 bright: O4 L16 C C soft C R bright C C R2
+				VOICE 2 soft: O4 L16 C bright C R soft C C C R2
+				VOICE 3 soft: O4 L16 C R bright C C soft R C R2
+				""");
+		compare(source, 75);
+	}
+
 	@Test public void ntscTablesAndFilter() throws Exception {
 		Path source = folder.getRoot().toPath().resolve("tables.sidscore");
 		Files.writeString(source, """
@@ -58,7 +73,35 @@ public class PlaybackFidelityTest {
 	}
 
 	@Test public void ricochetLiveEffectsOverGameMusic() throws Exception {
-		Path source = ROOT.resolve("examples/games/Ricochet.sidscore").toAbsolutePath();
+		compareEffects(ROOT.resolve("examples/games/Ricochet.sidscore").toAbsolutePath(), 10, 9);
+	}
+
+	@Test public void effectEnvelopeDefaultsAndResetPulses() throws Exception {
+		// Exercise constant ADSR, changing ADSR and the full frame format.
+		for (String settings : new String[] { "ATTACK=2 RELEASE=3", "SUSTAIN=0 @2", "VOLUME=15" }) {
+			Path source = folder.getRoot().toPath().resolve("effects.sidscore");
+			Files.writeString(source, """
+					SYSTEM PAL
+					TEMPO 120
+					INSTR lead WAVE=TRI ADSR=0,2,8,3
+					VOICE 1 lead: O4 C1
+					TUNE 2 {
+					  EFFECT Probe {
+					    VOICE 3
+					    LENGTH 5 TICKS
+					    WAVE=SAW FREQ=$1234 GATE=ON
+					    %s
+					    AT 1 { RESET WAVE=PULSE PW=$0600 }
+					    AT 3 { GATE=OFF }
+					    AT 4 { RESET }
+					  }
+					}
+					""".formatted(settings));
+			compareEffects(source, 1, 1);
+		}
+	}
+
+	private void compareEffects(Path source, int tune, int expectedCount) throws Exception {
 		Path dir = folder.getRoot().toPath();
 		var parser = new SIDScoreParser(new CommonTokenStream(new SIDScoreLexer(CharStreams.fromPath(source))));
 		var builder = new ScoreBuildingListener(source);
@@ -66,6 +109,8 @@ public class PlaybackFidelityTest {
 		assertEquals(0, parser.getNumberOfSyntaxErrors());
 		var vectors = new StringBuilder("*=$2000\n.word Score.init, Score.play\n");
 		var reference = new ByteArrayOutputStream();
+		reference.write(tune);
+		reference.write(expectedCount);
 		int count = 0;
 		for (var entry : builder.buildScoreIR().songs().entrySet()) {
 			for (var effect : entry.getValue().effects().values()) {
@@ -86,7 +131,7 @@ public class PlaybackFidelityTest {
 				count++;
 			}
 		}
-		assertEquals(9, count);
+		assertEquals(expectedCount, count);
 		Files.write(dir.resolve("effects.bin"), reference.toByteArray());
 		Path asm = dir.resolve("host.asm");
 		Files.writeString(asm, vectors.append(new SIDScoreModuleExporter().generate(source, "Score")));

@@ -81,7 +81,8 @@ final class SIDScoreEffectAsmGenerator {
 		}
 
 		appendTriggerRuntime(out);
-		appendApplyRuntime(out, voicesOnly, fixedEnvelope);
+		boolean hasReset = timelines.stream().flatMap(List::stream).anyMatch(frame -> frame.reset);
+		appendApplyRuntime(out, voicesOnly, fixedEnvelope, hasReset);
 		appendState(out, effects, voicesOnly);
 		out.append("sfx_payload:\n");
 		if (fixedEnvelope) {
@@ -194,7 +195,8 @@ final class SIDScoreEffectAsmGenerator {
 		out.append("sfx_reject:\n  rts\n\n");
 	}
 
-	private static void appendApplyRuntime(StringBuilder out, boolean voicesOnly, boolean fixedEnvelope) {
+	private static void appendApplyRuntime(StringBuilder out, boolean voicesOnly, boolean fixedEnvelope,
+			boolean hasReset) {
 		out.append("sfx_apply:\n");
 		if (!voicesOnly) out.append("  ldy #13\n  lda (TMP_PTR),y\n  and #1\n  beq sfx_no_voice\n");
 		// Start a fresh attack even if the previous owner left its gate high.
@@ -216,6 +218,11 @@ final class SIDScoreEffectAsmGenerator {
 				out.append("  ldy #").append(i).append("\n  lda (TMP_PTR),y\n");
 			}
 			out.append("  sta $").append(String.format("%04x", 0xd400 + i)).append(",x\n");
+		}
+		if (hasReset) {
+			// A still holds CTRL and Y points to it. Pulse TEST and restore
+			// the same waveform and gate before the rest of this tick sounds.
+			out.append("  and #$08\n  beq !+\n  lda (TMP_PTR),y\n  and #$f7\n  sta $d404,x\n!:\n");
 		}
 		if (voicesOnly) {
 			out.append("  rts\n\n");
@@ -368,7 +375,8 @@ final class SIDScoreEffectAsmGenerator {
 		int pw = 0x0800;
 		int wave;
 		boolean gate, sync, ring, reset, voiceTouched, cutoffTouched;
-		int attack, decay, sustain, release, cutoff, mask417, value417, mask418, value418;
+		int attack, decay, sustain = 15, release;
+		int cutoff, mask417, value417, mask418, value418;
 		int ctrl() { return wave | (gate ? 1 : 0) | (sync ? 2 : 0) | (ring ? 4 : 0) | (reset ? 8 : 0); }
 		int ad() { return (attack << 4) | decay; }
 		int sr() { return (sustain << 4) | release; }
