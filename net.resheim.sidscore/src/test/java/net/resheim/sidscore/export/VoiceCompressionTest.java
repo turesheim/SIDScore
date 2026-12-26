@@ -139,10 +139,42 @@ public class VoiceCompressionTest {
 			exporter.writeStandaloneAsm(tune, asm);
 			var text = Files.readString(asm);
 			assertTrue(text.contains("v1_pwm_update:"));
+			assertTrue(!text.contains("v1_pw_max:") && !text.contains("v2_pw_min:"));
+			assertTrue(!text.contains("v1_pw_cnt:") && !text.contains("v2_pw_cnt:"));
 			assertTrue(!text.contains("v3_pwm_update:") && !text.contains("v3_pw_cnt:"));
 			assertTrue(!text.contains("lda SID_RESFILT"));
 			exporter.assemble(asm, dir.resolve("sweep.prg"));
 			probe("sweep");
+		}
+	}
+
+	@Test public void sharedSequencesMatchSeparatePlayersThroughSwitchesAndLoops() throws Exception {
+		Path dir = folder.getRoot().toPath();
+		for (int duration : List.of(1, 2)) {
+			var tune = fixture("PAL", """
+					LOOP FOREVER
+					TABLE wave shape { SAW @%d TRI HOLD }
+					TABLE pitch bend { -7 @%d +12 @1 LOOP }
+					TABLE pitch fall { +5 @1 -1 HOLD }
+					INSTR up WAVE=PULSE ADSR=0,2,8,3 PW=$0200 PWSWEEP=+100 WAVESEQ=shape PITCHSEQ=bend
+					INSTR down WAVE=PULSE ADSR=0,2,8,3 PW=$0300 PWSWEEP=-50 PITCHSEQ=fall
+					VOICE 1 up: O4 C4 down D4 reed E4 up F4
+					EFFECT Ping {
+					  VOICE 3 LENGTH 4 TICKS
+					  WAVE=SAW ADSR=0,2,10,1 PITCH=C5 GATE=ON
+					  GATE=OFF @3
+					}
+					""".formatted(duration, duration));
+			var exporter = new SIDScoreExporter();
+			for (boolean banked : List.of(false, true)) {
+				String module = exporter.toModuleAsm(List.of(tune, tune), "Score", banked);
+				assertEquals(banked && duration == 1, module.contains("pitch_next:"));
+				assertEquals(banked && duration == 1, module.contains("wave_next:"));
+				Path host = dir.resolve("steps.asm");
+				Files.writeString(host, "*=$3000\n.word Score.init, Score.play, Score.effect_Ping\n" + module);
+				exporter.assemble(host, dir.resolve(banked ? "packed.module" : "inline.module"));
+			}
+			probe("500", ".module");
 		}
 	}
 
@@ -270,7 +302,7 @@ public class VoiceCompressionTest {
 			exporter.assemble(asm, dir.resolve(name + ".prg"));
 		}
 		// Exclude load address and the test host's three entry vectors.
-		assertTrue(Files.size(dir.resolve("bank.prg")) - 8 < 10 * 1024);
+		assertTrue(Files.size(dir.resolve("bank.prg")) - 8 < 8 * 1024);
 		probe("bank");
 		exporter.writeResidentPrg(tunes, null, dir.resolve("all.prg"));
 		exporter.writeResidentSid(tunes, dir.resolve("all.sid"), net.resheim.sidscore.sid.SidModel.MOS8580, 10);

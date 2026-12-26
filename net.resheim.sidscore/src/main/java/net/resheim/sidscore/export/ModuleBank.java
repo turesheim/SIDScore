@@ -17,7 +17,15 @@ import net.resheim.sidscore.ir.SIDScoreIR.TimedScore;
 
 /** One decoder and instrument set per physical SID voice, with a stream for
  * each tune. Whole-tune loops reuse the same entry points as tune changes. */
-record ModuleBank(List<Channel> channels) {
+record ModuleBank(List<Channel> channels, Map<Pitch, Integer> pitches) {
+	// Keep the exact SID register pair and the original note/noise byte.
+	// Controls and durations remain indexed by the voice's event number.
+	record Pitch(int low, int high, int note) {
+		static Pitch from(List<Integer> row) {
+			return new Pitch(row.get(2), row.get(3), row.get(5));
+		}
+	}
+
 	record Channel(List<InstrumentIR> profiles, EventDictionary dictionary,
 			List<Integer> initial, List<Boolean> loops) {}
 
@@ -66,7 +74,20 @@ record ModuleBank(List<Channel> channels) {
 			if (dict == null || profiles.size() > 256) return null;
 			channels.add(new Channel(profiles, dict, initial, loops));
 		}
-		return new ModuleBank(channels);
+		return new ModuleBank(channels, sharedPitches(channels));
+	}
+
+	static Map<Pitch, Integer> sharedPitches(List<Channel> channels) {
+		Map<Pitch, Integer> ids = new LinkedHashMap<>();
+		int savings = 0;
+		for (var channel : channels) {
+			var rows = channel.dictionary().rows();
+			if (rows.isEmpty()) continue;
+			// Replace three bytes per row with an index and one LDX per decoder.
+			savings += 2 * rows.size() - 3;
+			for (var row : rows) ids.computeIfAbsent(Pitch.from(row), key -> ids.size());
+		}
+		return ids.size() <= 256 && savings > 3 * ids.size() ? ids : Map.of();
 	}
 
 	private static int index(List<InstrumentIR> profiles, InstrumentIR instrument) {
@@ -77,11 +98,19 @@ record ModuleBank(List<Channel> channels) {
 	}
 
 	void appendData(StringBuilder out) {
+		if (!pitches.isEmpty()) {
+			out.append("bank_pitch_lo:\n");
+			EventDictionary.appendBytes(out, pitches.keySet().stream().map(Pitch::low).toList());
+			out.append("bank_pitch_hi:\n");
+			EventDictionary.appendBytes(out, pitches.keySet().stream().map(Pitch::high).toList());
+			out.append("bank_pitch_note:\n");
+			EventDictionary.appendBytes(out, pitches.keySet().stream().map(Pitch::note).toList());
+		}
 		for (int v = 1; v <= 3; v++) {
 			var channel = channel(v);
 			if (channel.dictionary().rows().isEmpty()) continue;
 			String prefix = "v" + v + "_";
-			channel.dictionary().appendColumns(out);
+			channel.dictionary().appendColumns(out, pitches);
 			var streams = channel.dictionary().streams();
 			for (int i = 0; i < streams.size(); i++) {
 				out.append(prefix + "tune" + i + ":\n");

@@ -221,11 +221,11 @@ The profiler uses the clock flag in the PSID header. Its NTSC model uses
 
 | Ricochet selection | Median cycles | Peak cycles | Peak frame share | First peak at frame |
 | --- | ---: | ---: | ---: | ---: |
-| 1 · Title | 949 | 2,762 | 14.05% | 1,604 |
-| 4 · High score | 977 | 2,357 | 11.99% | 770 |
-| 10 · In-game music | 914 | 1,889 | 9.61% | 145 |
+| 1 · Title | 900 | 2,240 | 11.40% | 1,604 |
+| 4 · High score | 900 | 2,148 | 10.93% | 108 |
+| 10 · In-game music | 895 | 1,872 | 9.52% | 144 |
 
-The title theme peaks while preparing the loop restart, 1,169 cycles under the limit.
+The title theme peaks while preparing the loop restart, 1,691 cycles under the limit.
 A test of the first 1,600 frames would miss that peak. When profiling
 your own score, include loop restarts, simultaneous note attacks and
 instrument changes. Short cues keep receiving calls after they finish,
@@ -251,16 +251,16 @@ from the PSID play entry through `RTS`. It excludes initialization, the
 caller's `JSR`, IRQ handling and VIC-II bus stalls. The raster-line figure
 is a cycle equivalent. Badlines and sprite DMA can stretch elapsed time.
 If your IRQ has only 40 PAL lines before a display change, its nominal
-window is 2,520 cycles. Tune 10's observed peak leaves 631 cycles
+window is 2,520 cycles. Tune 10's observed peak leaves 648 cycles
 for everything else in that window, before stalls.
 
 The profiler plays each selection as exported. It does not inject live
 effects over tune 10. Run `python3 tests/benchmark/run.py` for the
 [synthetic host benchmark](tests/benchmark/README.md), which includes
 trigger dispatch, voice contention and bursts at loop boundaries. The
-same burst peaked at 2,735 cycles in-game and 3,865 cycles on the title
+same burst peaked at 2,677 cycles in-game and 3,344 cycles on the title
 when triggered one frame before the loop. The title case leaves only
-66 cycles under the 20% limit.
+587 cycles under the 20% limit.
 
 To check a game's actual deadline, measure the whole
 IRQ with the display and sprites enabled, including calls to trigger effects
@@ -321,19 +321,40 @@ separate music players for the set. The host still calls the same
 
 Each voice has its own dictionary shared across tunes. A tune's stream
 uses one byte to select a row containing duration, frequency, control and
-base note. Rows take five bytes if all durations in the dictionary fit in
+base note. Before pitch sharing, rows take five bytes if all durations in the dictionary fit in
 one byte, otherwise six. With no instrument changes, the end marker leaves
 room for 255 distinct rows. Instrument switches reserve additional indices.
 Repeating an existing event uses another index in the stream without adding
 a dictionary row.
+
+The exporter also checks whether the voices can share a pitch table.
+Each distinct frequency register pair and note/noise byte gets one index.
+This turns three bytes into one per row, at the cost of three bytes per
+distinct pitch and a three-byte load instruction per active voice.
+The exporter keeps the original layout if the table would exceed 256
+entries or if the total would not shrink. Ricochet shares 37 entries
+across 387 rows, saving 663 data bytes before decoder costs.
 
 #### Instrument and effect data
 
 Each voice includes only the modulation routines and state needed by its
 instruments, including those selected later in the tune. A pulse-width
 sweep holds the initial width for the attack frame, then advances once per
-frame and clamps at either limit. Instrument changes preserve resonance
+frame. The exporter clamps the starting width and includes only the
+bounds a sweep can reach. A voice that switches between rising and
+falling sweeps keeps both bounds. Instrument changes preserve resonance
 using a RAM copy of the write-only SID filter register.
+
+In a shared multi-tune player, pitch sequences and simple waveform
+sequences can use one decoder per voice and sequence type. Each step
+stores its value and the index of the next step. A loop points back to
+its first step. A held pitch reapplies the offset to the current note,
+while a held waveform stops updating. Index `$FF` disables the sequence.
+
+The exporter checks each sequence type separately. It uses the full
+format when the tables exceed 255 steps in total or a timed step lasts
+more than one frame. Waveform tables with gate, sync, ring, reset or note
+changes also use the full format.
 
 Instrument changes share identical update and reset routines on the same
 voice. Routines common to every instrument on a voice use direct calls.
@@ -367,12 +388,15 @@ whole set so the player can advance each effect by a fixed number of bytes.
 Ricochet's nine effects span 140 frames. At five bytes per frame, they
 use 700 bytes plus two ten-byte tables
 (including index zero), or **720 bytes**. One playback loop processes
-active effects in declaration order.
+active effects in declaration order. Tunes share the startup sequence.
+When multiple voice effects support restarting, their entry points share
+the code for requesting a voice and resetting playback pointers.
 
 #### Player placement
 
 Multi-tune PRGs load at `$0801`. The selector starts at `$0810` and
-accepts 1–9 and A–Z. The resident player switches tunes without copying
+accepts 1–9 and A–Z. The selector uses a single drawing loop for all menu rows.
+The resident player switches tunes without copying
 or unpacking code. PSID loads the module with a nine-byte adapter at
 `$1000` that converts the zero-based init index to a one-based selection.
 PSID hosts call play at `$1006`. Both wrappers must fit below `$A000`.
@@ -398,7 +422,7 @@ excluding the host IRQ and visuals.
 
 | Score | System | Loaded bytes | Peak cycles |
 | --- | --- | ---: | ---: |
-| Ricochet | PAL | 6,020 | 2,319 |
+| Ricochet | PAL | 5,960 | 2,284 |
 | Forbidden Forest | NTSC | 5,135 | 1,031 |
 | Wizball | PAL | 1,845 | 739 |
 
@@ -408,18 +432,30 @@ peaked at 3,495 cycles.
 The shared scaler temporarily uses three stack bytes for its call and
 saved sign. It reuses the player's existing zero-page scratch space.
 
-The **ten-selection Ricochet PRG** occupies 10,515 bytes on disk and
-10,513 bytes in RAM (`$0801–$3111`).
-The PSID file occupies 9,870 bytes and loads 9,744 bytes at
-`$1000–$360F`. Alignment of indirect jump vectors can change the module
+The **ten-selection Ricochet PRG** occupies 8,181 bytes on disk and
+8,179 bytes in RAM (`$0801–$27F3`).
+The PSID file occupies 7,768 bytes and loads 7,642 bytes at
+`$1000–$2DD9`. Alignment of indirect jump vectors can change the module
 size by one byte depending on placement.
 
-The callable Ricochet module at the PRG's placement uses **9,734 bytes**.
+The callable Ricochet module at the PRG's placement uses **7,633 bytes**.
 The [CLI size report](#reading-cli-size-reports) breaks that down into
-4,659 bytes of player code and state, 4,355 bytes of music data and
-720 bytes of effects. The PRG adds 779 bytes for the launcher, selector
+3,252 bytes of player code and state, 3,661 bytes of music data and
+720 bytes of effects. The PRG adds 546 bytes for the launcher, selector
 and IRQ. A game importing the module supplies its own IRQ and calls
 `Score.play` once per frame.
+
+The 3,252 player bytes at this placement include the following sections.
+
+| Section | Bytes |
+| --- | ---: |
+| Tune selection, music output and associated state | 407 |
+| Engine initialization and working state | 59 + 49 |
+| Playback, loop handling and event decoding through the first instrument initializer | 956 |
+| Instrument routines and remaining voice code before the music bank | 880 |
+| Note frequencies, effect entry points and global register updates | 309 |
+| Effect playback, allocation and request handling | 512 |
+| Effect state and lookup tables after the renderer | 80 |
 
 #### Automatic playback fidelity tests
 
@@ -438,12 +474,21 @@ gate-offs occur just before the new settings reach the SID. Scores with
 waveform RESET steps still decode on the current frame to preserve the
 timing of the SID TEST pulse.
 
-On frames without effects the Ricochet
+For consecutive notes, SRAP and the exported player normally release the
+previous gate one frame before the next attack. A voice coming out of a
+rest can then attack on the same frame. If the previous note needs its
+last frame to satisfy `GATEMIN`, the gap can use the first frame of the
+new note if its minimum allows it. The written tempo still determines
+the beat positions, rounded to whole video frames.
+
+The prepared player balances the time spent holding and closing music
+gates so the next register writes stay on schedule. On frames without
+effects the Ricochet
 benchmark checks that each voice goes from pitch to control within three
 PAL raster lines and all three final controls land within 32 CPU cycles.
 
 The [local VICE timing test](tests/benchmark/README.md#local-vice-timing-regression)
-checks 2,000 frames each of tunes 1 and 10. It allows at most 32 cycles of
+checks 2,000 frames each of tunes 1, 4 and 10. It allows at most 8 cycles of
 deviation from a PAL frame between consecutive control writes on each
 voice. The three final control writes must land in order within 32 cycles.
 Local Maven builds run it automatically. GitHub Actions runs the CPU-only checks.
@@ -467,6 +512,9 @@ restoration of music state when each effect ends.
 
 To check a new export against a known-good SIDScore PSID, add
 `--reference previous.sid` to the [profiler command](#profile-your-score).
+The profiler reports the loaded image size without the header or load
+address. With a reference it also reports the change in RAM and each
+tune's median and peak play cycles over the same frame count.
 Both files must have the same clock and tune count. The first difference
 reports the tune, frame, write index and expected and actual SID writes.
 This catches brief gate changes even when the final register values agree.
@@ -588,7 +636,13 @@ Use `--midi`, `--midi-device`, and `--midi-map` with `--player-server` to start 
 
 ## SID Conversion Examples
 
-[Ricochet](examples/games/Ricochet.sidscore) is an original score with five music cues and nine callable effects. The other game examples under `examples/games/` are generated with `tools/sid2sidscore.py` from matching `.sid` files. Each `.sid` added there must have a generated `.sidscore` next to it.
+The four original Ricochet soundtracks share the same tune numbers and nine
+callable effect names. Choose [Return Angle](examples/games/Ricochet.sidscore),
+[Night Relay](examples/games/Ricochet-NightRelay.sidscore) for a D minor chase,
+[Coil Capers](examples/games/Ricochet-CoilCapers.sidscore) for a bouncing 6/8 groove,
+or [Skyline](examples/games/Ricochet-Skyline.sidscore) for a synth-pop theme.
+
+The other game examples under `examples/games/` are generated with `tools/sid2sidscore.py` from matching `.sid` files. Each `.sid` added there must have a generated `.sidscore` next to it.
 
 Regenerate all generated game `.sidscore` files when conversion logic, playback semantics, or SIDScore language behavior changes in a way that can affect output. With a matching local HVSC collection, convert a file using:
 

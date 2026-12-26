@@ -39,16 +39,39 @@ final class SIDScoreModuleAsmGenerator {
 		out.append("sidscore_select_first:\n  lda #1\nsidscore_select_valid:\n  sta sidscore_selected_tune\n");
 		out.append("  jsr effects_clear\n  lda #0\n  ldx #24\nsidscore_clear_hardware:\n")
 				.append("  sta $d400,x\n  dex\n  bpl sidscore_clear_hardware\n");
-		for (int i = 1; i <= tunes.size(); i++) {
-			out.append("  lda sidscore_selected_tune\n  cmp #").append(i)
-					.append("\n  bne sidscore_init_next_").append(i).append("\n")
-					.append("  jsr tune").append(i).append(".init\n")
-					.append("  jsr sidscore_restore_globals\n  jsr sidscore_publish_globals\n")
-					.append("  jsr sidscore_start_").append(i).append("\n")
-					.append(prepareAhead ? "  jmp sidscore_prepare\n" : "  rts\n")
-					.append("sidscore_init_next_").append(i).append(":\n");
+		if (shared) {
+			out.append("  jsr tune1.init\n");
+		} else {
+			out.append("  lda sidscore_selected_tune\n");
+			for (int i = 1; i < tunes.size(); i++) {
+				out.append("  cmp #").append(i).append("\n  bne !+\n  jsr tune").append(i)
+						.append(".init\n  jmp sidscore_initialized\n!:\n");
+			}
+			out.append("  jsr tune").append(tunes.size()).append(".init\nsidscore_initialized:\n");
 		}
-		out.append("  rts\n\nplay:\n");
+		out.append("  jsr sidscore_restore_globals\n  jsr sidscore_publish_globals\n");
+		// Only tunes with effects need startup dispatch. The tune number is
+		// already validated, and effect calls may clobber A, so exit on a match.
+		if (tunes.size() > 1) out.append("  lda sidscore_selected_tune\n");
+		for (int i = 1; i <= tunes.size(); i++) {
+			var startup = tunes.get(i - 1).effects().values();
+			if (startup.isEmpty()) continue;
+			if (tunes.size() > 1) {
+				out.append("  cmp #").append(i).append("\n");
+				// Keep the relative branch in range even for long lists of JSRs.
+				if (startup.size() > 41) out.append("  beq !+\n  jmp sidscore_skip_").append(i).append("\n!:\n");
+				else out.append("  bne sidscore_skip_").append(i).append("\n");
+			}
+			for (var effect : startup) {
+				out.append("  jsr tune").append(i).append(".effect_").append(effect.name()).append("\n");
+			}
+			if (i < tunes.size()) {
+				out.append(prepareAhead ? "  jmp sidscore_prepare\n" : "  rts\n");
+			}
+			out.append("sidscore_skip_").append(i).append(":\n");
+		}
+		out.append(prepareAhead ? "  jmp sidscore_prepare\n" : "  rts\n");
+		out.append("\nplay:\n");
 		// Prime frame zero in init. Publish before doing the variable-cost
 		// work for the next frame. Live requests still apply on this call.
 		String publish = "  jsr sidscore_publish_music\n  jsr sidscore_restore_globals\n  jsr effects_play\n";
@@ -68,13 +91,6 @@ final class SIDScoreModuleAsmGenerator {
 		}
 		if (!prepareAhead) out.append(publish).append("  jmp sidscore_publish_globals\n\n");
 		else if (!shared) out.append("  rts\n");
-		for (int i = 1; i <= tunes.size(); i++) {
-			out.append("sidscore_start_").append(i).append(":\n");
-			for (SIDScoreIR.EffectIR effect : tunes.get(i - 1).effects().values()) {
-				out.append("  jsr tune").append(i).append(".effect_").append(effect.name()).append("\n");
-			}
-			out.append("  rts\n");
-		}
 		out.append("sidscore_selected_tune:\n  .byte 1\nsidscore_music_sid:\n  .fill 25,0\n");
 		// The allocator scans V3, V2, V1 by shifting the low bit out first.
 		out.append("sidscore_music_masks:\n  .byte 0");
@@ -94,7 +110,7 @@ final class SIDScoreModuleAsmGenerator {
 			SIDScoreIR.TimedScore score = tunes.get(i - 1);
 			out.append(".namespace tune").append(i).append(" {\n");
 			// Each intercepted STA remains three bytes, preserving existing branch distances.
-			String music = shared && i > 1 ? "init:\n  jmp tune1.init\nplay:\n  jmp tune1.play\n" : musicGenerator.apply(score);
+			String music = shared && i > 1 ? ".label init = tune1.init\n.label play = tune1.play\n" : musicGenerator.apply(score);
 			for (int register = 0; register < 21; register++) {
 				String write = "  sta sidscore_music_sid+" + register;
 				if (register % 7 == 4) {
@@ -168,7 +184,8 @@ final class SIDScoreModuleAsmGenerator {
 					.append("  ldx sfx_owner+").append(voice).append("\n");
 			if (prepareAhead) {
 				out.append("  bne !close+\n  ldx sidscore_keep_gate+").append(voice - 1)
-						.append("\n  bne !ready+\n!close:\n");
+						// Balance the two absolute stores on release (11 cycles either way).
+						.append("\n  beq !close+\n  nop\n  nop\n  nop\n  jmp !ready+\n!close:\n");
 			} else {
 				out.append("  beq !ready+\n");
 			}

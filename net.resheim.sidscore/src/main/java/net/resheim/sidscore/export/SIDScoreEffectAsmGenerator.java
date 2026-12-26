@@ -53,12 +53,21 @@ final class SIDScoreEffectAsmGenerator {
 		out.append("  lda TMP_PTR\n  sta sfx_saved_ptr\n  lda TMP_PTR+1\n  sta sfx_saved_ptr+1\n");
 		appendPlaybackLoop(out, effects.size(), stride);
 
+		// Two restartable voice effects already pay for a shared request
+		// handler. Leave IGNORE and global-only triggers on their own paths.
+		boolean shareRequests = effects.stream().filter(SIDScoreEffectAsmGenerator::canShareRequest).count() >= 2;
 		for (int id = 1; id <= effects.size(); id++) {
 			SIDScoreIR.EffectIR effect = effects.get(id - 1);
 			if (!effect.name().matches("[A-Za-z_][A-Za-z0-9_]*")) {
 				throw new IllegalArgumentException("Invalid effect name: " + effect.name());
 			}
 			out.append("effect_").append(effect.name()).append(":\n");
+			if (shareRequests && canShareRequest(effect)) {
+				out.append("  ldy #").append(id).append("\n  ldx #").append(effect.preferredVoice().orElse(0))
+						.append("\n  lda #").append(effect.retriggerMode() == SIDScoreIR.EffectRetriggerMode.STEAL ? 1 : 0)
+						.append("\n  jmp sfx_request\n");
+				continue;
+			}
 			out.append("  lda sfx_voice+").append(id).append("\n  beq sfx_new_").append(id).append("\n");
 			if (effect.retriggerMode() != SIDScoreIR.EffectRetriggerMode.IGNORE) {
 				out.append("  lda #<sfx_data_").append(id).append("\n  sta sfx_ptr_lo+").append(id).append("\n");
@@ -80,6 +89,21 @@ final class SIDScoreEffectAsmGenerator {
 			}
 		}
 
+		if (shareRequests) {
+			out.append("""
+					sfx_request:
+					  sta sfx_request_steal
+					  lda sfx_voice,y
+					  beq !+
+					  jmp sfx_rewind
+					!:
+					  sty sfx_request_id
+					  lda sfx_priority,y
+					  sta sfx_request_priority
+					  cpx #0
+					  bne sfx_check_voice
+					""");
+		}
 		appendTriggerRuntime(out);
 		boolean hasReset = timelines.stream().flatMap(List::stream).anyMatch(frame -> frame.reset);
 		appendApplyRuntime(out, voicesOnly, fixedEnvelope, hasReset);
@@ -191,7 +215,7 @@ final class SIDScoreEffectAsmGenerator {
 		out.append("sfx_assign:\n  lda sfx_claim,x\n  beq sfx_assign_free\n");
 		out.append("  tay\n  lda #0\n  sta sfx_voice,y\nsfx_assign_free:\n");
 		out.append("  lda sfx_request_id\n  sta sfx_claim,x\n  sta sfx_owner,x\n  tay\n  txa\n  sta sfx_voice,y\n");
-		out.append("  lda sfx_start_lo,y\n  sta sfx_ptr_lo,y\n  lda sfx_start_hi,y\n  sta sfx_ptr_hi,y\n");
+		out.append("sfx_rewind:\n  lda sfx_start_lo,y\n  sta sfx_ptr_lo,y\n  lda sfx_start_hi,y\n  sta sfx_ptr_hi,y\n");
 		out.append("sfx_reject:\n  rts\n\n");
 	}
 
@@ -262,6 +286,10 @@ final class SIDScoreEffectAsmGenerator {
 					.append("\n");
 		}
 		out.append("\n");
+	}
+
+	private static boolean canShareRequest(SIDScoreIR.EffectIR effect) {
+		return effect.retriggerMode() != SIDScoreIR.EffectRetriggerMode.IGNORE && controlsVoice(effect);
 	}
 
 	private static boolean controlsVoice(SIDScoreIR.EffectIR effect) {

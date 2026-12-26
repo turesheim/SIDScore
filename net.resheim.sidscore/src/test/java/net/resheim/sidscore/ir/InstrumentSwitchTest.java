@@ -119,8 +119,10 @@ public class InstrumentSwitchTest {
 		var score = resolve("INSTR slow WAVE=TRI ADSR=0,0,15,0 GATEMIN=30 SYNC=ON RING=ON\n"
 				+ "VOICE 1 lead: C64 INSTR=slow D64");
 		var frames = FrameEventCompiler.compileVoice(score.voices().get(1), score);
-		assertEquals(30, frames.stream().filter(e -> e.instrument() != null && e.instrument().name().equals("slow"))
-				.mapToInt(FrameEventCompiler.FrameEvent::frames).sum());
+		assertEquals(1, frames.get(1).frames());
+		assertEquals(0, frames.get(1).ctrl() & 1);
+		assertEquals("slow", frames.get(2).instrument().name());
+		assertEquals(30, frames.get(2).frames());
 		assertEquals(0x17, frames.get(2).ctrl());
 	}
 

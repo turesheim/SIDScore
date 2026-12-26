@@ -33,6 +33,15 @@ class PlayerProfileTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r'tune 1, play frame 1, write 0.*d404'):
             profile(after, 2, reference=before)
 
+    def test_reference_reports_ram_and_play_cost_changes(self):
+        before = self.image('before.sid', 0x21)
+        after = self.image('after.sid', 0x21)
+        # One extra NOP before play returns. SID writes must stay identical.
+        after.write_bytes(before.read_bytes()[:-1] + bytes([0xea, 0x60]))
+        profile(after, 2, reference=before)
+        self.assertIn('Image RAM: 13 bytes (+1 vs reference)', self.log.getvalue())
+        self.assertIn('median +2, peak +2 cycles', self.log.getvalue())
+
     def test_play_budget_excludes_init(self):
         for clock, cycles in [(1, 19656), (2, 17095)]:
             sid = self.image('test.sid', 0x21, clock)
