@@ -198,7 +198,7 @@ public final class SIDScoreExporter {
 			sb.append("  jsr init\n");
 			if (installIrq) {
 				sb.append("  jsr sidscore_prg_visual_init\n");
-				sb.append("  jsr install_irq\n");
+				sb.append(standalone ? "  jsr sidscore_listen\n" : "  jsr install_irq\n");
 			}
 			sb.append("  rts\n\n");
 			if (standalone) sb.append("play:\n  jmp play_frame\n");
@@ -359,6 +359,19 @@ public final class SIDScoreExporter {
 		if (!module) sb.append("sidscore_music_end:\n");
 		if (installIrq) {
 			appendPrgVisuals(sb, score, init, play);
+			PrgClock.appendTimer(sb, List.of(score));
+			if (standalone) {
+				PrgClock.appendKeys(sb, 1);
+				sb.append("""
+						sidscore_listen:
+						  jsr install_irq
+						!wait:
+						  jsr $ffe4
+						  beq !wait-
+						  jsr mark_key
+						  jmp !wait-
+						""");
+			}
 		}
 
 		if (!module) sb.append("*=* \"DATA\"\nsidscore_score_start:\n");
@@ -1217,7 +1230,7 @@ public final class SIDScoreExporter {
 		for (int i = 0; i < lines.size(); i++) {
 			sb.append("  jsr sidscore_prg_line_" + i + "\n");
 		}
-		sb.append("  rts\n\n");
+		sb.append("  ldx #0\n  jmp clock_select\n\n");
 
 		for (int i = 0; i < lines.size(); i++) {
 			appendPrgScreenLine(sb, i, lines.get(i));
@@ -1262,6 +1275,7 @@ public final class SIDScoreExporter {
 		lines.add(new PrgScreenLine(6, 2, 1, fitScreenText("RELEASED: " + released, 36)));
 		lines.add(new PrgScreenLine(8, 2, 13, fitScreenText("SYSTEM: " + system + "  TEMPO: " + tempo, 36)));
 		lines.add(centeredPrgLine(11, 7, "MADE WITH SIDSCORE"));
+		lines.add(new PrgScreenLine(PrgClock.row(1), 0, 7, PrgClock.heading(false)));
 		lines.add(centeredPrgLine(13, 15, "INIT $" + hex4(init) + "  PLAY $" + hex4(play)));
 		return lines;
 	}
@@ -3175,6 +3189,7 @@ public final class SIDScoreExporter {
 		sb.append("  beq irq_done\n");
 		sb.append("  sta $d019\n");
 		sb.append("  jsr ").append(play).append("\n");
+		sb.append("  jsr clock_tick\n");
 		if (visuals) sb.append("  jsr sidscore_prg_border_fx\n");
 		sb.append("irq_done:\n");
 		sb.append("  pla\n");
@@ -3306,11 +3321,16 @@ public final class SIDScoreExporter {
 				sidscore_selector_wait:
 				  jsr $ffe4
 				  beq sidscore_selector_wait
+				  jsr mark_key
+				  beq sidscore_selector_wait
 				  jsr sidscore_selector_key_to_index
 				  bcs sidscore_selector_wait
 				  sei
 				  adc #1
 				  jsr Score.init
+				  ldx Score.sidscore_selected_tune
+				  dex
+				  jsr clock_select
 				  lda old_irq+1
 				  bne sidscore_resume
 				  jsr install_irq
@@ -3321,6 +3341,8 @@ public final class SIDScoreExporter {
 		appendIrq(out, "Score.play", false);
 		appendSelectorKeys(out, tunes.size());
 		appendSelectorScreen(out, tunes);
+		PrgClock.appendKeys(out, tunes.size());
+		PrgClock.appendTimer(out, tunes);
 		return assembleResident(out, tunes, asm, prg);
 	}
 
@@ -3438,6 +3460,7 @@ public final class SIDScoreExporter {
 		sb.append("sidscore_selector_running:\n");
 		sb.append("  jsr $ffe4\n");
 		sb.append("  beq sidscore_selector_running\n");
+		sb.append("  jsr mark_key\n  beq sidscore_selector_running\n");
 		sb.append("  jsr sidscore_selector_key_to_index\n");
 		sb.append("  bcs sidscore_selector_running\n");
 		sb.append("  sta sidscore_selector_selected\n");
@@ -3595,6 +3618,8 @@ public final class SIDScoreExporter {
 		sb.append("  rts\n\n");
 
 		appendSelectorScreen(sb, tunes);
+		// Unpacked players draw their own single-song information screen.
+		PrgClock.appendKeys(sb, 1);
 		sb.append("sidscore_selector_selected:\n");
 		sb.append("  .byte $00\n");
 		sb.append("sidscore_selector_memcfg:\n");
@@ -3695,8 +3720,11 @@ public final class SIDScoreExporter {
 	private List<PrgScreenLine> prgSelectorLines(List<SIDScoreIR.TimedScore> tunes) {
 		List<PrgScreenLine> lines = new ArrayList<>();
 		SIDScoreIR.TimedScore first = tunes.get(0);
-		lines.add(centeredPrgLine(1, 14, "SIDSCORE PRG PLAYER"));
-		lines.add(centeredPrgLine(2, 3, "SELECT SUBTUNE"));
+		if (PrgClock.row(tunes.size()) > 0) {
+			lines.add(centeredPrgLine(1, 14, "SIDSCORE PRG PLAYER"));
+			lines.add(centeredPrgLine(2, 3, "SELECT SUBTUNE"));
+		}
+		lines.add(new PrgScreenLine(PrgClock.row(tunes.size()), 0, 7, PrgClock.heading(true)));
 		lines.add(new PrgScreenLine(4, 1, 1, fitScreenText("TITLE: " + first.title().orElse("Untitled"), 38)));
 		lines.add(new PrgScreenLine(5, 1, 1, fitScreenText("AUTHOR: " + first.author().orElse("Unknown author"), 38)));
 		for (int i = 0; i < tunes.size(); i++) {

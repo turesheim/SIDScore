@@ -66,10 +66,49 @@ def compare(directory, suffix, frames):
     print(suffix, 'bytes', sizes, 'peak cycles', peaks)
 
 
+def key(cpu, pc, value):
+    cpu.init(pc, 0, 0, 0)
+    cpu.mem.writes.clear()
+    for _ in range(50000):
+        if cpu.pc == 0xffe4:
+            if value is None:
+                return cpu.mem.writes
+            cpu.a = ord(value)
+            cpu.flags &= ~2
+            value = None
+        assert cpu.step()
+    raise AssertionError('player did not return to GETIN')
+
+
+def standalone_clock(data, system):
+    cpu = machine(data)
+    cpu.mem[0x314:0x316] = bytes([0x31, 0xea])
+    cpu.mem[0xffe4] = cpu.mem[0xea31] = 0x60
+    cpu.init(0x0810, 0, 0, 0)
+    for _ in range(50000):
+        if cpu.pc == 0xffe4:
+            break
+        assert cpu.step()
+    else:
+        raise AssertionError('standalone player did not enter GETIN')
+    # Recover the GETIN call site so we can resume after simulating IRQs.
+    irq = word(cpu.mem, 0x314)
+    wait = word(cpu.mem, 0x100 + cpu.sp + 1) - 2
+    for _ in range(76):
+        cpu.mem[0xd019] = 1
+        call(cpu, irq)
+    pos = 0x400 + 18 * 40 + 9
+    expected = b'00:01.50' if system == 'PAL' else b'00:01.25'
+    assert bytes(cpu.mem[pos:pos+8]) == expected
+    assert not key(cpu, wait, ' ')
+    assert bytes(cpu.mem[pos+40:pos+48]) == expected
+
+
 def vibrato(directory, system):
     data = (directory / 'vibrato.prg').read_bytes()
+    standalone_clock(data, system)
     cpu = machine(data)
-    call(cpu, 0x0810)
+    call(cpu, 0x081d)
     clock = 985248 if system == 'PAL' else 1022727
 
     def expected(midi):
@@ -102,7 +141,7 @@ def vibrato(directory, system):
 
 def sweep(directory):
     cpu = machine((directory / 'sweep.prg').read_bytes())
-    call(cpu, 0x0810)
+    call(cpu, 0x081d)
     for expected in [(16, 256), (4, 276), (4, 288), (4, 288)]:
         call(cpu, 0x081a)
         widths = word(cpu.mem, 0xd402), word(cpu.mem, 0xd409)
@@ -114,7 +153,7 @@ def tables(directory):
     cpu = machine(data)
     start = int(data[8:data.index(0, 8)])
     assert start == 0x0810 and word(cpu.mem, start + 1) == 0x081d
-    call(cpu, start)
+    call(cpu, word(cpu.mem, start + 1))
     snapshots = []
     for _ in range(6):
         call(cpu, 0x081a)
@@ -155,53 +194,76 @@ def resident(directory):
     host = (directory / 'host.prg').read_bytes()
     module = machine(host)
     sid = (directory / 'all.sid').read_bytes()
-    assert sid[:4] == b'PSID' and sid[14:18] == bytes([0, 10, 0, 10])
+    assert sid[:4] == b'PSID' and sid[14:18] == bytes([0, 12, 0, 5])
     assert sid[119] & 0x3c == 0x24  # PAL, 8580
     init, play = (int.from_bytes(sid[i:i+2], 'big') for i in (10, 12))
     psid = machine(sid[int.from_bytes(sid[6:8], 'big'):])
     prg = (directory / 'all.prg').read_bytes()
-    assert len(prg) - 2 < 8192 and len(sid) - int.from_bytes(sid[6:8], 'big') - 2 < 8192
+    # Both images must fit in contiguous RAM below BASIC ROM.
+    for image in (prg, sid[int.from_bytes(sid[6:8], 'big'):]):
+        assert word(image, 0) + len(image) - 2 <= 0xa000
     selector = machine(prg)
     selector.mem[0x314:0x316] = bytes([0x31, 0xea])
     selector.mem[0xffe4] = selector.mem[0xea31] = 0x60  # GETIN, chained IRQ
 
-    def key(pc, value):
-        selector.init(pc, 0, 0, 0)
-        selector.mem.writes.clear()
-        for _ in range(50000):
-            if selector.pc == 0xffe4:
-                if value is None:
-                    return selector.mem.writes
-                selector.a = ord(value)
-                selector.flags &= ~2
-                value = None
-            assert selector.step()
-        raise AssertionError('selector did not return to GETIN')
+    header = 0x400 + 18 * 40
+    marks = header + 40
+    wait = 0x0813
+
+    def stamp(pos):
+        return bytes(selector.mem[pos+9:pos+17])
+
+    # No marker before playback starts. Exercise overflow and clear without
+    # changing the current tune or writing to the SID.
+    assert not key(selector, 0x0810, ' ')
+    assert selector.mem[marks:marks+200] == bytes([32]) * 200
+    key(selector, wait, '1')
+    for i in range(12):
+        selector.mem[0xd019] = 1
+        call(selector, word(selector.mem, 0x314))
+        assert not key(selector, wait, ' ')
+        assert stamp(marks) == f'00:00.{2*i:02d}'.encode()
+    assert stamp(marks+180) == b'00:00.04'
+    key(selector, wait, 'A')
+    assert stamp(header) == b'00:00.00'
+    assert not key(selector, wait, ' ')
+    assert selector.mem[marks+6] == 1 and selector.mem[marks+26] == ord('1')
+    assert stamp(marks+20) == b'00:00.22'
+    assert not key(selector, wait, '\x14')
+    assert selector.mem[marks:marks+200] == bytes([32]) * 200
 
     # Exercise all selector rows, including the stream crossing 256 bytes.
-    for invalid in ('0', ':', '@', 'B'):
-        assert not key(0x0810, invalid)
-        for i, code in enumerate(b'123456789\x01'):
+    for invalid in ('0', ':', '@', 'D'):
+        assert not key(selector, wait, invalid)
+        for i, code in enumerate(b'123456789\x01\x02\x03'):
             offset = (6 + i) * 40 + 1
             assert selector.mem[0x400 + offset] == code
             assert selector.mem[0xd800 + offset] == (7 if i == 0 else 15)
     # Restart at the GETIN call after simulating each IRQ from a fresh stack.
     wait = 0x0813
-    for index in [*range(10), 4, 0]:
+    for index in [*range(12), 4, 0]:
         expected = call(module, word(host, 2), index + 1)
         assert expected == call(psid, init, index), index
-        assert expected == key(wait, '123456789A'[index]), index
-        assert not key(wait, 'B')
+        assert expected == key(selector, wait, '123456789ABC'[index]), index
+        assert not key(selector, wait, 'D')
         irq = word(selector.mem, 0x314)
         assert irq != 0xea31
         audible = False
-        for frame in range(1620 if index == 0 else 100):
+        for frame in range({0: 2300, 3: 812, 4: 4000}.get(index, 100)):
             expected = call(module, word(host, 4))
             assert expected == call(psid, play), (index, frame)
             # Ricochet PAL budget for the PSID play callback, excluding host IRQ.
             assert psid.cpucycles * 5 < 312 * 63, (index, frame, psid.cpucycles)
             selector.mem[0xd019] = 1
             assert expected == call(selector, irq), (index, frame)
+            if index in (0, 3, 4):
+                end = {0: 2246, 3: 770, 4: 3850}[index]
+                cs = round((frame % end) * 100 / 50.124542)
+                time = f'{cs // 6000:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}'.encode()
+                assert stamp(header) == time, (index, frame, stamp(header), time)
+                if frame in (100, end - 1, end, 3100):
+                    assert not key(selector, wait, ' ')
+                    assert stamp(marks) == time
             audible |= any(selector.mem[a] & 1 for a in (0xd404, 0xd40b, 0xd412))
         assert audible, index
 
@@ -212,8 +274,8 @@ def bank(directory):
         data = (directory / (name + '.prg')).read_bytes()
         players.append((machine(data), [word(data, i) for i in (2, 4, 6)]))
     # Keep both machines alive through tune changes, effects and a restart.
-    for tune in [*range(1, 11), 1]:
-        for frame in range({1: 1650, 2: 200, 3: 500, 4: 812, 10: 1570}.get(tune, 60)):
+    for tune in [*range(1, 13), 1]:
+        for frame in range({1: 2300, 2: 200, 3: 500, 4: 812, 5: 4000}.get(tune, 60)):
             traces = []
             for cpu, (init, play, launch) in players:
                 writes = call(cpu, init, tune) if frame == 0 else []

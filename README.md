@@ -143,19 +143,29 @@ times in total, then continues into bar 13. The C64 player stores one copy of
 the section and rewinds all voices together. See [tune loops](SIDScore_Language_Specification.md#39-tune-loops).
 
 In [Ricochet](examples/games/Ricochet.sidscore), tunes 1 (title), 4 (high
-score) and 10 (in-game music) loop until stopped. Tunes 2 (start) and 3 (game over) play once.
-Tunes 5–9 preview the nine sound effects. Press Ctrl+C to stop playback.
+score) and 5 (in-game music) loop until stopped. Tunes 2 (start) and 3 (game over) play once.
+The 28-bar title runs for 44.8 seconds, with slow pulse-width sweeps on
+held notes. The `glide` lead widens its pulse,
+and the `shimmer` answer narrows its pulse. The 40-bar in-game loop runs for 76.8 seconds.
+Its softer triangle and pulse parts leave voice 3 available for effects.
+Tunes 6–12 preview eleven effects. In the PRG, press **A** for Extra Life,
+**B** for Magnet and **C** for Extra Ball. Magnet rises into a short latch
+sound. Extra Ball plays two bounces a fifth apart.
+
+For older Ricochet integrations, change the in-game init argument from 10
+to 5 and increase effect namespaces 5–9 by one. Existing cue names are unchanged.
+Press Ctrl+C to stop playback.
 
 WAV export renders an endless loop once by default. Use `--loops N` with
 `--wav` to set the total pass count from 1 to 255. To hear the title theme
-return to its opening after the flute passage, render two passes.
+return to its opening after the finale, render two passes.
 
 ```sh
 ./play examples/games/Ricochet.sidscore --no-play --wav /tmp/ricochet.wav --loops 2
 ```
 
 Use `--single-tune` with ASM, PRG or SID export to build just the selected music
-cue. Omit it to keep all ten Ricochet selections, including the effects.
+cue. Omit it to keep all twelve Ricochet selections, including the effects.
 
 ```sh
 ./play examples/games/Ricochet.sidscore --tune 1 --single-tune --no-play --sid /tmp/Ricochet.sid
@@ -211,7 +221,7 @@ For game integration, see the [frame budget](#the-20-pal-frame-budget),
 
 The [playback workflow](.github/workflows/playback.yml) checks that each
 Ricochet PSID `play` call fits within **20% of one nominal PAL frame**.
-It runs 1,620 frames for each of the ten selections. The highest cost of
+It runs 4,000 frames for each of the twelve selections. The highest cost of
 any single call determines whether the check passes.
 
 A PAL frame has 312 raster lines × 63 CPU cycles = **19,656 cycles**.
@@ -221,12 +231,12 @@ The profiler uses the clock flag in the PSID header. Its NTSC model uses
 
 | Ricochet selection | Median cycles | Peak cycles | Peak frame share | First peak at frame |
 | --- | ---: | ---: | ---: | ---: |
-| 1 · Title | 900 | 2,240 | 11.40% | 1,604 |
-| 4 · High score | 900 | 2,148 | 10.93% | 108 |
-| 10 · In-game music | 895 | 1,872 | 9.52% | 144 |
+| 1 · Title | 922.5 | 2,367 | 12.04% | 2,246 |
+| 4 · High score | 932 | 2,219 | 11.29% | 108 |
+| 5 · In-game music | 872 | 1,572 | 8.00% | 3,850 |
 
-The title theme peaks while preparing the loop restart, 1,691 cycles under the limit.
-A test of the first 1,600 frames would miss that peak. When profiling
+The title theme peaks 1,564 cycles under the limit. The in-game tune
+reaches its peak while preparing the loop restart. When profiling
 your own score, include loop restarts, simultaneous note attacks and
 instrument changes. Short cues keep receiving calls after they finish,
 so idle frames can lower the median.
@@ -239,11 +249,11 @@ call exceeds the specified percentage.
 
 ```sh
 ./play examples/games/Ricochet.sidscore --no-play --sid /tmp/Ricochet.sid
-python3 tools/player_profile.py /tmp/Ricochet.sid --frames 1620 --max-peak-percent 20
+python3 tools/player_profile.py /tmp/Ricochet.sid --frames 4000 --max-peak-percent 20
 ```
 
-Use `--tune 10` on the **profiler** to measure only the in-game music.
-On the **exporter**, `--tune 10` sets the starting tune and keeps the other
+Use `--tune 5` on the **profiler** to measure only the in-game music.
+On the **exporter**, `--tune 5` sets the starting tune and keeps the other
 selections unless you also pass `--single-tune`.
 
 **Budget for your IRQ separately.** The profiler counts emulated CPU cycles
@@ -251,16 +261,16 @@ from the PSID play entry through `RTS`. It excludes initialization, the
 caller's `JSR`, IRQ handling and VIC-II bus stalls. The raster-line figure
 is a cycle equivalent. Badlines and sprite DMA can stretch elapsed time.
 If your IRQ has only 40 PAL lines before a display change, its nominal
-window is 2,520 cycles. Tune 10's observed peak leaves 648 cycles
+window is 2,520 cycles. Tune 5's observed peak leaves 948 cycles
 for everything else in that window, before stalls.
 
 The profiler plays each selection as exported. It does not inject live
-effects over tune 10. Run `python3 tests/benchmark/run.py` for the
+effects over tune 5. Run `python3 tests/benchmark/run.py` for the
 [synthetic host benchmark](tests/benchmark/README.md), which includes
 trigger dispatch, voice contention and bursts at loop boundaries. The
-same burst peaked at 2,677 cycles in-game and 3,344 cycles on the title
+same burst peaked at 2,737 cycles in-game and 3,517 cycles on the title
 when triggered one frame before the loop. The title case leaves only
-587 cycles under the 20% limit.
+414 cycles under the 20% limit.
 
 To check a game's actual deadline, measure the whole
 IRQ with the display and sprites enabled, including calls to trigger effects
@@ -332,8 +342,8 @@ Each distinct frequency register pair and note/noise byte gets one index.
 This turns three bytes into one per row, at the cost of three bytes per
 distinct pitch and a three-byte load instruction per active voice.
 The exporter keeps the original layout if the table would exceed 256
-entries or if the total would not shrink. Ricochet shares 37 entries
-across 387 rows, saving 663 data bytes before decoder costs.
+entries or if the total would not shrink. Ricochet shares 38 entries
+across 449 rows, saving 784 data bytes before decoder costs.
 
 #### Instrument and effect data
 
@@ -385,12 +395,33 @@ whole set so the player can advance each effect by a fixed number of bytes.
 | 7 | Every frame writes a voice and leaves global registers alone | Frequency, pulse width, control and both ADSR bytes |
 | 5 | Same as above, with a constant envelope per effect and enough frames to save space | Frequency, pulse width and control, with ADSR in two indexed tables |
 
-Ricochet's nine effects span 140 frames. At five bytes per frame, they
-use 700 bytes plus two ten-byte tables
-(including index zero), or **720 bytes**. One playback loop processes
+Ricochet's eleven effects span 184 frames. At five bytes per frame, they
+use 920 bytes plus two twelve-byte tables
+(including index zero), or **944 bytes**. One playback loop processes
 active effects in declaration order. Tunes share the startup sequence.
 When multiple voice effects support restarting, their entry points share
 the code for requesting a voice and resetting playback pointers.
+
+#### Marking a passage during playback
+
+When listening to an exported PRG, press **Space** to record the current
+time without pausing. Press **DEL** to clear the list. The newest mark is
+at the top left. Read across, then down. In Ricochet, a mark such as
+`TUNE 5  00:36.12` means 36.12 seconds into tune 5.
+
+The resident selector keeps marks across tune changes. It shows the last
+ten marks, or six when the menu has more than twelve tunes. Single-tune
+players show ten times. The separate-image selector redraws the screen
+when it loads another player, clearing the marks. Copy or photograph the
+list before resetting the computer.
+
+The clock starts at zero on the first played frame. It resets on selection
+and at each full-song repeat of an endless loop starting at frame zero.
+For other loop types it shows elapsed playback time. It wraps at 100 minutes.
+The display rounds to hundredths using the score's PAL or NTSC frame rate.
+Input is sampled at video-frame resolution. A marker includes the listener's
+reaction time. Check the moment just before it when reviewing a report.
+These controls belong to the PRG player. PSID and callable modules omit them.
 
 #### Player placement
 
@@ -422,9 +453,9 @@ excluding the host IRQ and visuals.
 
 | Score | System | Loaded bytes | Peak cycles |
 | --- | --- | ---: | ---: |
-| Ricochet | PAL | 5,960 | 2,284 |
-| Forbidden Forest | NTSC | 5,135 | 1,031 |
-| Wizball | PAL | 1,845 | 739 |
+| Ricochet | PAL | 7,059 | 2,411 |
+| Forbidden Forest | NTSC | 5,479 | 1,030 |
+| Wizball | PAL | 2,189 | 739 |
 
 Pitch-relative vibrato costs extra CPU when several voices bend at once.
 A separate 240-frame PAL test with three voices using `VIBRATO=0,16,64,0`
@@ -432,30 +463,30 @@ peaked at 3,495 cycles.
 The shared scaler temporarily uses three stack bytes for its call and
 saved sign. It reuses the player's existing zero-page scratch space.
 
-The **ten-selection Ricochet PRG** occupies 8,181 bytes on disk and
-8,179 bytes in RAM (`$0801–$27F3`).
-The PSID file occupies 7,768 bytes and loads 7,642 bytes at
-`$1000–$2DD9`. Alignment of indirect jump vectors can change the module
+The **twelve-selection Ricochet PRG** occupies 10,213 bytes on disk and
+10,211 bytes in RAM (`$0801–$2FE3`).
+The PSID file occupies 9,378 bytes and loads 9,252 bytes at
+`$1000–$3423`. Alignment of indirect jump vectors can change the module
 size by one byte depending on placement.
 
-The callable Ricochet module at the PRG's placement uses **7,633 bytes**.
+The callable Ricochet module at the PRG's placement uses **9,242 bytes**.
 The [CLI size report](#reading-cli-size-reports) breaks that down into
-3,252 bytes of player code and state, 3,661 bytes of music data and
-720 bytes of effects. The PRG adds 546 bytes for the launcher, selector
-and IRQ. A game importing the module supplies its own IRQ and calls
+3,555 bytes of player code and state, 4,743 bytes of music data and
+944 bytes of effects. The PRG adds 969 bytes for the launcher, selector,
+clock, markers and IRQ. A game importing the module supplies its own IRQ and calls
 `Score.play` once per frame.
 
-The 3,252 player bytes at this placement include the following sections.
+The 3,555 player bytes at this placement include the following sections.
 
 | Section | Bytes |
 | --- | ---: |
-| Tune selection, music output and associated state | 407 |
-| Engine initialization and working state | 59 + 49 |
-| Playback, loop handling and event decoding through the first instrument initializer | 956 |
-| Instrument routines and remaining voice code before the music bank | 880 |
-| Note frequencies, effect entry points and global register updates | 309 |
-| Effect playback, allocation and request handling | 512 |
-| Effect state and lookup tables after the renderer | 80 |
+| Tune selection, music output and associated state | 426 |
+| Engine initialization and working state | 59 + 58 |
+| Playback, loop handling and event decoding through the first instrument initializer | 961 |
+| Instrument routines and remaining voice code before the music bank | 1,104 |
+| Note frequencies, effect entry points and global register updates | 315 |
+| Effect playback, allocation and request handling | 540 |
+| Effect state and lookup tables after the renderer | 92 |
 
 #### Automatic playback fidelity tests
 
@@ -488,7 +519,7 @@ benchmark checks that each voice goes from pitch to control within three
 PAL raster lines and all three final controls land within 32 CPU cycles.
 
 The [local VICE timing test](tests/benchmark/README.md#local-vice-timing-regression)
-checks 2,000 frames each of tunes 1, 4 and 10. It allows at most 8 cycles of
+checks 4,000 frames each of tunes 1, 4 and 5. It allows at most 8 cycles of
 deviation from a PAL frame between consecutive control writes on each
 voice. The three final control writes must land in order within 32 cycles.
 Local Maven builds run it automatically. GitHub Actions runs the CPU-only checks.
@@ -506,7 +537,7 @@ to compare ordered SID register writes per frame, exercise module effects
 and restarts, and verify reconstructed player images against standalone PRGs.
 
 Pull requests run these checks automatically. The Ricochet test also
-compares all nine effect timelines with SRAP while tune 10 plays. It checks
+compares all eleven effect timelines with SRAP while tune 5 plays. It checks
 the two music voices, the gate and envelope on the free voice, and the
 restoration of music state when each effect ends.
 
@@ -529,13 +560,17 @@ from your own code. For example, with Ricochet:
 
 ```asm
 startMusic:
-  lda #10
+  lda #5
   jsr Score.init
   rts
 playFrame:
   jmp Score.play
 launch:
-  jmp Score.tune5.effect_Launch
+  jmp Score.tune6.effect_Launch
+magnet:
+  jmp Score.tune11.effect_Magnet
+extraBall:
+  jmp Score.tune12.effect_ExtraBall
 
 #import "Ricochet.module.asm"
 ```
@@ -636,8 +671,9 @@ Use `--midi`, `--midi-device`, and `--midi-map` with `--player-server` to start 
 
 ## SID Conversion Examples
 
-The four original Ricochet soundtracks share the same tune numbers and nine
-callable effect names. Choose [Return Angle](examples/games/Ricochet.sidscore),
+The four Ricochet soundtracks share nine effect names. The alternate scores
+retain effect previews 5–9. Return Angle adds gameplay on 5 and moves
+the previews to 6–12. Choose [Return Angle](examples/games/Ricochet.sidscore),
 [Night Relay](examples/games/Ricochet-NightRelay.sidscore) for a D minor chase,
 [Coil Capers](examples/games/Ricochet-CoilCapers.sidscore) for a bouncing 6/8 groove,
 or [Skyline](examples/games/Ricochet-Skyline.sidscore) for a synth-pop theme.

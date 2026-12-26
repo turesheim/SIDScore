@@ -1,8 +1,8 @@
 ; Ricochet / Itema C64
-; Music: 1 intro, 2 start, 3 game over, 4 high score, 10 in-game.
-; Effects: 5-9 preview pairs or singles. Trigger each named effect separately in play.
+; Music: 1 intro, 2 start, 3 game over, 4 high score, 5 in-game.
+; Effects: 6-12 preview pairs or singles. Trigger each named effect separately in play.
 ; Audition with ./play examples/games/Ricochet.sidscore --tune N
-; For callable effects use the module exporter, e.g. Score.tune6.effect_BrickScore.
+; For callable effects use the module exporter, e.g. Score.tune7.effect_BrickScore.
 ; All effect timings are PAL frames. Leave the playfield clear for impacts.
 
 TITLE "Ricochet - Return Angle"
@@ -43,17 +43,25 @@ TABLE pitch Fall {
 }
 
 INSTR comet WAVE=PULSE ADSR=0,5,10,3 PW=$0360 PWMIN=$0280 PWMAX=$0780 PWSWEEP=+44 WAVESEQ=Strike VIBRATO=9,22,32,8
+; Sweep pulse width while holding the written pitch.
+INSTR glide WAVE=PULSE ADSR=2,6,8,5 PW=$0200 PWMIN=$0200 PWMAX=$0780 PWSWEEP=+36
+INSTR shimmer WAVE=PULSE ADSR=4,6,5,5 PW=$0780 PWMIN=$0200 PWMAX=$0780 PWSWEEP=-34
 INSTR echo WAVE=TRI ADSR=0,6,3,4
 INSTR rubber WAVE=PULSE ADSR=0,4,8,2 PW=$0480
 INSTR velvet WAVE=SAW ADSR=2,6,6,4 VIBRATO=8,16,24,6
+INSTR accent WAVE=SAW ADSR=1,6,8,4
 INSTR minor WAVE=PULSE ADSR=0,5,4,2 PW=$0240 PITCHSEQ=MinorRoll
 INSTR major WAVE=PULSE ADSR=0,5,4,2 PW=$0240 PITCHSEQ=MajorRoll
 INSTR kick WAVE=TRI ADSR=0,5,0,1 WAVESEQ=Thump PITCHSEQ=Fall
 INSTR snap WAVE=NOISE ADSR=0,4,0,1
 INSTR tick WAVE=NOISE ADSR=0,2,0,0
 
+; Bank Shot uses rounded attacks and a low sustain to leave room for impacts.
+INSTR felt WAVE=TRI ADSR=4,5,3,4
+INSTR muted WAVE=PULSE ADSR=3,4,2,3 PW=$0600
+
 ; 1 / Return Angle. The pickup springs up a fourth, rebounds in thirds.
-; A / A' / bridge / return / flute break. One bar per line in the lead and bass.
+; A / A' / bridge / return / flute break / tag / finale. One bar per line in the lead and bass.
 PATTERN pickup { B > E G16 F#16 E R B < B > E }
 PATTERN bassSkip { E E16 R16 > E < B R E B D }
 PATTERN backbeat {
@@ -65,7 +73,7 @@ PATTERN backbeat {
 VOICE 1 comet:
   O4 L8
   @pickup
-  D C16 D16 E4 R8 < G > C E
+  D C16 D16 glide E4. comet < G8 > C E
   D4 < B8 G R D G B
   A16 B16 A F# D E F# A < B
   O4 B > E G16 F#16 E R B E F#
@@ -75,8 +83,8 @@ VOICE 1 comet:
   ; Bridge: trade a descending line for a quiet, high answer.
   velvet O5 E4 D8 C4 < B8 A G
   F# A > D F#4 E8 D < A
-  B4 > D8 G4 F#8 E D
-  C < B A G F# E D# B
+  B4 > D8 G4 accent F#8 E D
+  velvet C < B A G F# E D# B
   comet O4 @pickup
   C E G B16 A16 G E D C
   < B > D# F# A16 G16 F# D# < B A
@@ -85,7 +93,18 @@ VOICE 1 comet:
   O5 E4 G16 A16 B G4 E8 D
   C16 D16 E G E4 D8 C < B
   A > C E A16 B16 > C4 < B8 A
-  G16 F#16 E D# F#4 D#8 < B R
+  F#8 D# < B > F#4 D#8 < B R
+
+  ; Pass a two-beat figure back and forth with the triangle.
+  comet O5 E G16 A16 B G R2
+  O5 E G16 A16 > C < G R2
+  O5 D G16 A16 B D glide > D2 comet
+  O5 F# A16 B16 > D4 < R8 A16 G16 F# D
+  ; Bring the hook back with a climbing answer and a quick turn into bar one.
+  O4 @pickup
+  O5 E G16 A16 B > glide C4. comet < A8 G
+  O5 A C16 D16 E A > C8 < B16 A16 G E
+  O5 F#16 G16 A F# D# B4 < B8 R
 
 VOICE 2 rubber:
   ; E minor / C / G / D, with octave skips on the weak beats.
@@ -109,6 +128,15 @@ VOICE 2 rubber:
   E4 B8 > E < G4 B8 E
   C4 G8 > C < E4 G8 B
   O1 A > E A B > C4 < E8 A
+  O1 B > F# B A F# D# < B > D#
+
+  O2 @bassSkip
+  O2 C G > C < G R C E G
+  O2 G G16 R16 > G < D R G B G
+  O2 D A > D < A D F# A D
+  O2 @bassSkip
+  O2 C G > C < G R C E G
+  O1 A > E A E < A > C E G
   O1 B > F# B A F# D# < B > D#
 
 VOICE 3 kick:
@@ -136,8 +164,19 @@ VOICE 3 kick:
   echo O4 R B G E R B G E
   R G E C R G E C
   kick O2 E minor A snap X R minor A8 R tick X X
-  kick O2 E major B snap X tick X
-  kick O2 E snap X16 X16 tick X R
+  kick O1 B major O2 B snap X tick X
+  kick O1 B snap X16 X16 tick X R
+
+  ; Short answers in the spaces left by the lead.
+  kick O2 E minor O3 E snap X R echo O4 B G16 A16 B E
+  kick O2 E major O3 C snap X R shimmer O5 G2
+  kick O2 E major O3 G snap X R echo O4 B A16 G16 D G
+  kick O2 E major O3 D snap X tick X kick O2 E snap X16 X16 tick X X
+  @backbeat
+  kick O2 E minor O3 A snap X tick X
+  kick O2 E minor O3 A snap X16 X16 tick X
+  kick O2 E major O3 B snap X tick X
+  kick O2 E snap X16 X16 X16 X16 R8
 
 ; 2 / Serve. One bar to put the ball in motion.
 TUNE 2 {
@@ -195,8 +234,104 @@ TUNE 4 {
     major O3 G4 snap X8 X major O3 G4 R4
 }
 
-; Use the spare voice first. Overlapping cues may temporarily borrow a music voice.
+; 5 / Bank Shot. In-game loop, 40 bars. Voice 3 is available for effects.
+; The bass answers the lead on the offbeats. @offbeats spans two bars.
 TUNE 5 {
+  TITLE "Ricochet - Bank Shot"
+  TEMPO 125
+  LOOP FOREVER
+
+  PATTERN rebound { R E G B R A G16 F#16 E }
+  PATTERN offbeats {
+    E R B E > E < B R G
+    O2 G R D G B D R B
+  }
+
+  VOICE 1 felt:
+    O4 L8 @rebound
+    O4 R G B > D4 < B8 A R
+    O4 R E A B > C4 < A8 G
+    O4 F#4 R8 A F# D# R B
+    O4 R E G B R > D < B16 A16 G
+    O4 R G B > E4 D8 < B R
+    O4 A G E4 R8 G F# E
+    O4 D#8 F# B4 R8 A F# D#
+    O5 E4 R8 D C4 R8 G
+    O5 D4 R8 C < B4 G8 A
+    O4 B > C E4 R8 D C < A
+    O4 F# A > D4 R8 < B A F#
+    ; A lower answer, leaving whole beats clear for game sounds.
+    O4 G4 R8 E B4 G8 E
+    O4 D4 R8 G A4 B8 R
+    O4 E4 G8 E D4 C8 R
+    O3 B4 > D#8 F#4 E8 D# R
+    O4 G4 B8 G E4 R8 D
+    O4 E4 D8 C R4 E8 G
+    O4 A4 R8 E G4 F#8 E
+    O4 D#4 R8 F# R4 < B8 R
+    ; Long notes over a half-time bass. The second four bars rise to D.
+    O4 E2 R4 G4
+    O4 D2 B4 R4
+    O4 C2 E4 G4
+    O4 F#2 R4 D4
+    O4 E2 B4 G4
+    O4 A2 G4 R4
+    O4 F#2 A4 > D4
+    O4 B2 R4 F#4
+    ; Bring the offbeat figure back, then let it descend into the reprise.
+    O4 @rebound
+    O4 R D G A R B A G
+    O4 R C E G R E D C
+    O3 B4 > F#8 A G4 F#8 D#
+    O4 B4 G8 E R4 D8 E
+    O4 G4 E8 C R4 E8 G
+    O4 A4 G8 E D4 C8 R
+    O3 B4 R8 > D# F#4 R4
+    O4 @rebound
+    O4 R G B > D4 E8 D < B
+    O4 A4 G8 E R C E A
+    O4 B8 A F# D# E4 R4
+  VOICE 2 muted:
+    O2 L8 @offbeats
+    O2 C R G C > C < G R E
+    O1 B R > F# < B > B F# D# F#
+    O2 @offbeats
+    O2 A R E A > C < E R A
+    O1 B R > F# < B > D# F# A B
+    O2 C G R > C < E G C R
+    O2 G D R B G D B R
+    O2 A E R > C < A E G R
+    O2 D A R > D < F# A D F#
+    O2 @offbeats
+    O2 C R G C > C < G R E
+    O1 B R > F# < B > B F# D# F#
+    O2 E R B E > E < B R G
+    O2 C R G C > C < G R E
+    O2 A R E A > C < E R A
+    O1 B R > F# < B > D# F# A B
+    ; Half-time section.
+    O2 E4 B4 R4 G4
+    O2 G4 D4 R4 B4
+    O2 C4 G4 R4 E4
+    O2 D4 A4 R4 F#4
+    O2 E4 B4 R4 G4
+    O1 A4 > E4 R4 A4
+    O2 D4 A4 R4 F#4
+    O1 B4 > F#4 R4 D#4
+    O2 @offbeats
+    O2 C R G C > C < G R E
+    O1 B R > F# < B > B F# D# F#
+    O2 E R B E > E < B R G
+    O2 C R G C > C < G R E
+    O2 A R E A > C < E R A
+    O1 B R > F# < B > D# F# A B
+    O2 @offbeats
+    O2 A R E A > C < E R A
+    O1 B > F# A D# E B < B > D#
+}
+
+; Use the spare voice first. Overlapping cues may temporarily borrow a music voice.
+TUNE 6 {
   TITLE "Serve contact"
   EFFECT Launch {
     VOICE ANY
@@ -223,7 +358,7 @@ TUNE 5 {
   }
 }
 
-TUNE 6 {
+TUNE 7 {
   TITLE "Power smash"
   EFFECT PaddlePower {
     VOICE ANY
@@ -254,7 +389,7 @@ TUNE 6 {
   }
 }
 
-TUNE 7 {
+TUNE 8 {
   TITLE "Ball lost"
   EFFECT BallLost {
     VOICE ANY
@@ -281,7 +416,7 @@ TUNE 7 {
   }
 }
 
-TUNE 8 {
+TUNE 9 {
   TITLE "Level start"
   EFFECT LevelStart {
     VOICE ANY
@@ -310,7 +445,7 @@ TUNE 8 {
   }
 }
 
-TUNE 9 {
+TUNE 10 {
   TITLE "Extra life"
   EFFECT ExtraLife {
     VOICE ANY
@@ -329,48 +464,40 @@ TUNE 9 {
   }
 }
 
-; 10 / Bank Shot. In-game loop, 16 bars. Voice 3 is available for effects.
-; The bass answers the lead on the offbeats. @offbeats spans two bars.
-TUNE 10 {
-  TITLE "Ricochet - Bank Shot"
-  TEMPO 125
-  LOOP FOREVER
-
-  PATTERN rebound { R E G B R A G16 F#16 E }
-  PATTERN offbeats {
-    E R B E > E < B R G
-    O2 G R D G B D R B
+; 11 / Magnet. A narrowing buzz pulls upward and snaps onto the paddle.
+TUNE 11 {
+  TITLE "Magnet"
+  EFFECT Magnet {
+    VOICE ANY
+    LENGTH 24 TICKS
+    PRIORITY 65
+    RETRIGGER STEAL
+    WAVE=PULSE PW=$0800 ADSR=0,5,10,1 GATE=ON
+    PITCH E2 TO E5 @15 EXP
+    PW $0800 TO $0180 @15 LINEAR
+    GATE=OFF @16
+    AT 17 { WAVE=NOISE FREQ=$3800 GATE=ON }
+    AT 18 { WAVE=TRI PITCH=B4 }
+    PITCH=E4 @20
+    GATE=OFF @22
   }
+}
 
-  VOICE 1 comet:
-    O4 L8 @rebound
-    O4 R G B > D4 < B8 A R
-    O4 R E A B > C4 < A8 G
-    O4 F#4 R8 A F# D# R B
-    O4 R E G B R > D < B16 A16 G
-    O4 R G B > E4 D8 < B R
-    O4 A G E4 R8 G F# E
-    O4 D#8 F# B4 R8 A F# D#
-    echo O5 E4 R8 D C4 R8 G
-    O5 D4 R8 C < B4 G8 A
-    O4 B > C E4 R8 D C < A
-    O4 F# A > D4 R8 < B A F#
-    comet O4 @rebound
-    O4 R G B > D4 E8 D < B
-    O4 A4 G8 E R C E A
-    O4 B8 A F# D# E4 R4
-  VOICE 2 rubber:
-    O2 L8 @offbeats
-    O2 C R G C > C < G R E
-    O1 B R > F# < B > B F# D# F#
-    O2 @offbeats
-    O2 A R E A > C < E R A
-    O1 B R > F# < B > D# F# A B
-    O2 C G R > C < E G C R
-    O2 G D R B G D B R
-    O2 A E R > C < A E G R
-    O2 D A R > D < F# A D F#
-    O2 @offbeats
-    O2 A R E A > C < E R A
-    O1 B > F# A D# E B < B > D#
+; 12 / Extra ball. Two launches, the second a fifth higher.
+TUNE 12 {
+  TITLE "Extra ball"
+  EFFECT ExtraBall {
+    VOICE ANY
+    LENGTH 20 TICKS
+    PRIORITY 75
+    RETRIGGER STEAL
+    WAVE=TRI ADSR=0,4,7,1 GATE=ON PITCH=E4
+    PITCH=B4 @1
+    PITCH=E5 @2
+    GATE=OFF @6
+    AT 8 { PITCH=B4 GATE=ON }
+    PITCH=F#5 @9
+    PITCH=B5 @10
+    GATE=OFF @17
+  }
 }

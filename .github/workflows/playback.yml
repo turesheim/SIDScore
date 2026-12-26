@@ -24,10 +24,10 @@ jobs:
         run: mvn -B -f net.resheim.sidscore/pom.xml -Dtest=PlaybackFidelityTest,VoiceCompressionTest,SIDScoreModuleExporterTest test
       - name: Verify profiler failure detection
         run: python3 -m unittest discover -s tools -p 'test_player_profile.py'
-      - name: Measure Ricochet playback on all ten selections
+      - name: Measure Ricochet playback on all twelve selections
         run: |
           java -cp net.resheim.sidscore/bin/classes:net.resheim.sidscore/lib/antlr-runtime-4.13.1.jar \
             net.resheim.sidscore.SIDScoreCLI examples/games/Ricochet.sidscore --no-play --sid "$RUNNER_TEMP/ricochet.sid"
-          python3 tools/player_profile.py "$RUNNER_TEMP/ricochet.sid" --frames 1620 --max-peak-percent 20
+          python3 tools/player_profile.py "$RUNNER_TEMP/ricochet.sid" --frames 4000 --max-peak-percent 20
       - name: Stress music and live effects in the synthetic PAL host
         run: python3 tests/benchmark/run.py

@@ -41,15 +41,14 @@ Use `--prg /path/to/Ricochet.prg` to check an existing multi-tune export.
 The test identifies the selector and final control stores in the PRG.
 If the generated instruction sequence changes, check the trace points.
 
-For tunes 1, 4 and 10 the monitor verifies the tune selected and timestamps
-the final control writes to `$D404`, `$D40B` and `$D412` for 2,000 frames,
-including the loop restart. Each voice's 1,999 consecutive intervals must
+For tunes 1, 4 and 5 the monitor verifies the tune selected and timestamps
+the final control writes to `$D404`, `$D40B` and `$D412` for 4,000 frames,
+including the loop restart. Each voice's 3,999 consecutive intervals must
 be within **±8 cycles** of 19,656 PAL cycles (about ±8.1 microseconds).
 Within each frame, voices 1, 2 and 3 must be written in order within
 **32 cycles** from first to last. A single outlier, wrong selection or
 incomplete trace fails the command. VICE 3.10 measured maximum absolute
-interval errors of 2 cycles across all three voices in the intro, high-score
-and in-game tunes. Each tune had a maximum span of 28 cycles.
+interval errors of 2 cycles in all three tunes. Each tune had a maximum span of 28 cycles.
 
 These are emulated CPU timestamps. Host execution speed and audio buffering
 are outside the measurement. The local VICE run includes raster interrupts
@@ -97,7 +96,7 @@ python3 tests/benchmark/audio_compare.py --ricochet --output /tmp/sidscore-audio
 
 The first run plays [a calibration score](audio.sidscore) through both
 renderers for the 6581 and 8580. Use `--model 8580` to select one model.
-The second adds one loop each of Ricochet tunes 1, 4 and 10. Supply a new
+The second adds one loop each of Ricochet tunes 1, 4 and 5. Supply a new
 output directory to retain the PSID, raw WAVs, VICE log (when applicable) and aligned
 `levels.csv` files. Each Ricochet directory also contains `comparison.wav`
 with eight seconds of SRAP, half a second of silence and the same passage
@@ -150,16 +149,17 @@ python3 tests/benchmark/run.py --prg /tmp/sidscore-benchmark.prg
 x64sc -pal -autostart /tmp/sidscore-benchmark.prg
 ```
 
-The PRG starts tune 10. The border lights up around the trigger dispatch
+The PRG starts tune 5. The border lights up around the trigger dispatch
 and play call. Press Space to toggle a burst of Launch, PaddleHit and
 BrickScore every eight frames. A manual trigger takes precedence for that
-frame. Keys 1 through 9 select effects in this order.
+frame. Keys 1 through 9, B and C trigger individual effects.
 
 | Key | Effect | Key | Effect | Key | Effect |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Launch | 4 | BrickScore | 7 | LevelStart |
 | 2 | PaddleHit | 5 | BallLost | 8 | PaddleGrow |
 | 3 | PaddlePower | 6 | PaddleShrink | 9 | ExtraLife |
+| B | Magnet | C | ExtraBall | | |
 
 ## Automated scenarios
 
@@ -175,15 +175,16 @@ requires a separate listening check.
 
 | Scenario | Tune | Trigger schedule |
 | --- | ---: | --- |
-| baseline | 10 | Music alone for 1,600 frames |
-| normal | 10 | Six launches, hits and scores per 128 frames |
-| handoff | 10 | Request a new effect exactly when the previous one expires, including with all three voices busy |
-| heavy | 10 | Three simultaneous requests every eight frames |
-| extreme | 10 | All nine requests every frame for 128 frames |
+| baseline | 5 | Music alone for 1,600 frames |
+| normal | 5 | Six launches, hits and scores per 128 frames |
+| handoff | 5 | Request a new effect exactly when the previous one expires, including with all three voices busy |
+| powerups | 5 | Trigger Magnet and ExtraBall separately, then overlap them |
+| heavy | 5 | Three simultaneous requests every eight frames |
+| extreme | 5 | All eleven requests every frame for 128 frames |
 | contention | 1 | Three requests every 16 frames while music uses all voices |
-| priority | 10 | Fill all voices, steal with higher priorities, then request a lower-priority effect |
-| loop1, loop10 | 1, 10 | Start PaddleHit one frame before the loop, then Launch, BrickScore and BallLost on restart |
-| prepare1, prepare10 | 1, 10 | Repeat the loop burst one frame earlier while the player decodes the restart |
+| priority | 5 | Fill all voices, steal with higher priorities, then request a lower-priority effect |
+| loop1, loop5 | 1, 5 | Start PaddleHit one frame before the loop, then Launch, BrickScore and BallLost on restart |
+| prepare1, prepare5 | 1, 5 | Repeat the loop burst one frame earlier while the player decodes the restart |
 
 Each scenario adds 32 quiet frames for release. The trace uses zero-based
 ticks. SRAP's counts distinguish accepted triggers (including restarts),
@@ -202,9 +203,9 @@ and verifies that both bytes are restored. Initialization, the outer
 
 The [20% check](../../README.md#the-20-pal-frame-budget) applies to PSID
 playback alone. This stress test fails if a tick consumes a full nominal
-PAL frame. In the Ricochet run, tune 10 peaked at 1,957 cycles with no
-requests, 2,677 on the preparation burst and 3,677 under extreme load.
-The title preparation burst reached 3,344 cycles (17.01%). The runner
+PAL frame. In the Ricochet run, tune 5 peaked at 1,525 cycles with no
+requests, 2,737 on the preparation burst and 3,787 under extreme load.
+The title preparation burst reached 3,517 cycles (17.89%). The runner
 checks that the timing of voice 1’s final control write varies by less than
 one PAL raster line on quiet ticks in the baseline and title loop tests.
 Measure the complete IRQ

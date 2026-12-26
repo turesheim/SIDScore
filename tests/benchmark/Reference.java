@@ -21,7 +21,7 @@ import net.resheim.sidscore.parser.SIDScoreParser;
 /** Feed the test host and SRAP identical trigger masks. Frame numbers start at zero. */
 public class Reference {
     private static final List<String> KEYS = List.of("Launch", "PaddleHit", "PaddlePower", "BrickScore",
-            "BallLost", "PaddleShrink", "LevelStart", "PaddleGrow", "ExtraLife");
+            "BallLost", "PaddleShrink", "LevelStart", "PaddleGrow", "ExtraLife", "Magnet", "ExtraBall");
 
     public static void main(String[] args) throws Exception {
         Path dir = Path.of(args[0]);
@@ -32,17 +32,17 @@ public class Reference {
         ParseTreeWalker.DEFAULT.walk(builder, parser.file());
         var score = builder.buildScoreIR();
         Map<String, EffectIR> catalog = new LinkedHashMap<>();
-        for (int i = 5; i <= 9; i++) catalog.putAll(score.songs().get(i).effects());
+        for (var song : score.songs().values()) catalog.putAll(song.effects());
         if (!catalog.keySet().containsAll(KEYS)) throw new AssertionError("Ricochet effect names changed");
-        run(dir, score, catalog, "baseline", 10, 1600, f -> 0);
-        run(dir, score, catalog, "normal", 10, 1600, f -> switch (f % 128) {
+        run(dir, score, catalog, "baseline", 5, 1600, f -> 0);
+        run(dir, score, catalog, "normal", 5, 1600, f -> switch (f % 128) {
             case 0 -> 1;
             case 24, 96 -> 2;
             case 40, 55, 70 -> 8;
             default -> 0;
         });
         // Launch ends just as PaddleHit arrives. Voice 3 should stay available.
-        run(dir, score, catalog, "handoff", 10, 64, f -> switch (f) {
+        run(dir, score, catalog, "handoff", 5, 64, f -> switch (f) {
             case 0 -> 1;
             case 9 -> 2;
             case 15 -> 8;
@@ -50,17 +50,22 @@ public class Reference {
             case 29 -> 4;
             default -> 0;
         });
-        run(dir, score, catalog, "heavy", 10, 512, f -> f % 8 == 0 ? 0x0b : 0);
-        run(dir, score, catalog, "extreme", 10, 128, f -> 0x1ff);
+        run(dir, score, catalog, "powerups", 5, 128, f -> switch (f) {
+            case 0, 72 -> 1 << 9;
+            case 32, 80 -> 1 << 10;
+            default -> 0;
+        });
+        run(dir, score, catalog, "heavy", 5, 512, f -> f % 8 == 0 ? 0x0b : 0);
+        run(dir, score, catalog, "extreme", 5, 128, f -> (1 << KEYS.size()) - 1);
         run(dir, score, catalog, "contention", 1, 256, f -> f % 16 == 0 ? 0x0b : 0);
-        run(dir, score, catalog, "priority", 10, 128, f -> switch (f % 32) {
+        run(dir, score, catalog, "priority", 5, 128, f -> switch (f % 32) {
             case 0 -> 0x0b;
             case 1 -> 0x10;
             case 2 -> 1;
             case 3 -> 2;
             default -> 0;
         });
-        for (int tune : List.of(1, 10)) {
+        for (int tune : List.of(1, 5)) {
             var target = score;
             if (tune != 1) {
                 var song = score.songs().get(tune);
